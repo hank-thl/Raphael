@@ -9,6 +9,7 @@ import { recordErrorStatus } from '~/utils/records'
 import ChatBubble from './ChatBubble.vue'
 import ChatComposer from './ChatComposer.vue'
 import ChatMessageActions from './ChatMessageActions.vue'
+import KnowledgeBookmark from './KnowledgeBookmark.vue'
 
 const props = defineProps<{ expectedUid: string; mode: ChatMode; captureEnabled: boolean; aiEnabled: boolean }>()
 const draft = defineModel<string>('draft', { required: true })
@@ -249,6 +250,9 @@ onBeforeUnmount(() => {
                 <p v-else-if="entry.turn?.state === 'failed'" class="text-sm leading-relaxed text-chat-error">{{ t(entry.turn.error === 'input_limit' ? 'conversation.limit' : 'conversation.answerFailed') }}</p>
                 <div v-else-if="entry.turn?.answer" class="space-y-3">
                   <SynthesisPassage v-for="(passage, n) in entry.turn.answer.passages" :key="n" :passage="passage" citation-style="icon" :sources="sources" :source-busy="sourceBusy" :disabled="busy" @source="source($event, entry)" />
+                  <KnowledgeBookmark v-if="entry.turn.state === 'succeeded' && aiEnabled"
+                    :key="`${expectedUid}:${entry.turn.request_id}`" :request-id="entry.turn.request_id"
+                    :expected-uid="expectedUid" @unauthorized="fail" />
                   <p v-if="entry.turn.retrieval_mode" class="text-[10px] text-chat-muted"><span class="inline-block rounded-full border border-chat-green/15 px-2 py-0.5" :title="t(`conversation.retrieval.${entry.turn.retrieval_mode}Description`)">{{ t(`conversation.retrieval.${entry.turn.retrieval_mode}`) }}</span></p>
                 </div>
               </div>

@@ -299,5 +299,13 @@
     "answerPending": "Message saved. The reply has not started.",
     "resume": "Continue sending",
     "conflict": "This submission conflicts with the original request. Check its saved status first."
+  },
+  "knowledge": {
+    "save": "Save to memory library",
+    "remove": "Remove bookmark",
+    "saved": "Saved",
+    "check": "Check bookmark status",
+    "failed": "Unable to check bookmark status. Please try again later.",
+    "unknown": "The result is unconfirmed. Check bookmark status before trying again."
   }
 }
