@@ -8,6 +8,9 @@ from app.repositories.memories import MemoriesRepository
 from app.repositories.memory_jobs import MemoryJobsRepository
 from app.repositories.embedding_jobs import EmbeddingJobsRepository
 from app.repositories.memory_embeddings import MemoryEmbeddingsRepository
+from app.repositories.reading_jobs import ReadingJobsRepository
+from app.services.memory_reading import MemoryReadingService
+from app.services.reading_worker import process_reading_job
 from app.services.embedding_worker import process_embedding_job
 from app.services.embeddings import GeminiEmbedder
 from app.services.memory_embeddings import MemoryEmbeddingService
@@ -25,10 +28,19 @@ logger = logging.getLogger(__name__)
 def build_pipeline(db, settings):
     extractor = GeminiExtractor(settings.gemini_api_key, settings.gemini_model)
     capture = MemoryCaptureService(db['records'], AnalysesRepository(db['analyses']),
-        ClassificationService(extractor, ContentTypesRepository(db['content_types'])), settings.gemini_model)
+        ClassificationService(extractor, ContentTypesRepository(db['content_types'])), settings.gemini_model, recent_context=True)
     versions = MemoryVersionsService(capture, MemoriesRepository(db['memories']))
     capture.classifier.topics = MemoryTopics(versions)
     router = MemoryRoutingService(capture, versions, GeminiMemoryMatcher(extractor), AnalysesRepository(db['memory_routes']))
+    if settings.memory_matching_search_enabled and settings.matching_user_uids:
+        from app.services.matching_candidates import MatchingCandidates
+        from app.services.memory_search import MemorySearchService
+        from app.services.vector_index import check_index
+        collection = db['memory_embeddings']
+        embedder = GeminiEmbedder(settings.gemini_api_key)
+        embeddings = MemoryEmbeddingService(versions, MemoryEmbeddingsRepository(collection), embedder)
+        router.candidates = MatchingCandidates(versions, MemorySearchService(collection, embeddings, embedder),
+            settings.matching_user_uids, check_index=lambda: check_index(collection))
     return capture, router
 
 
@@ -48,13 +60,14 @@ def process_job(jobs, capture, router, row, stopped=lambda: False, authorized=la
         outcomes = []
         for candidate in document['memories']:
             checkpoint()
-            outcomes.append(router.route(row['user_uid'], document['_id'], candidate['_id']))
+            outcomes.append(router.route(row['user_uid'], document['_id'], candidate['_id'], checkpoint=checkpoint))
         checkpoint()
         jobs.finish(row, 'succeeded', analysis_id=document['_id'], routing=outcomes)
     except (GeminiError, CaptureError) as exc:
         # Do not store provider bodies, exception messages or private text.
         known = {'access_revoked', 'interrupted', 'source_unavailable', 'sources_changed', 'revision_conflict',
-                 'matching_context_limit', 'not_configured', 'rate_limited', 'read_timeout', 'connect_timeout'}
+                 'matching_context_limit', 'matching_search_unavailable', 'matching_search_forbidden',
+                 'not_configured', 'rate_limited', 'read_timeout', 'connect_timeout'}
         reason = exc.reason if isinstance(exc, GeminiError) else str(exc)
         jobs.finish(row, 'failed', error=reason if reason in known else 'analysis_failed')
     except Exception:
@@ -80,6 +93,11 @@ class MemoryWorker:
         jobs = MemoryJobsRepository(self.db['records'])
         capture, router = build_pipeline(self.db, self.settings)
         embedding_jobs, embedding_service = None, None
+        reading_jobs, reading_service = None, None
+        if self.settings.memory_reading_enabled:
+            reading_jobs = ReadingJobsRepository(self.db['memories'])
+            reading_service = MemoryReadingService(router.versions,
+                GeminiExtractor(self.settings.gemini_api_key, self.settings.gemini_model), self.settings.gemini_model)
         if self.settings.memory_embedding_enabled and self.settings.embedding_user_uids:
             embedding_jobs = EmbeddingJobsRepository(self.db['memories'])
             embedding_service = MemoryEmbeddingService(router.versions,
@@ -112,6 +130,16 @@ class MemoryWorker:
                                 processed = True
                         except Exception:
                             logger.warning('Embedding worker unavailable; pending jobs remain stored')
+                    if reading_jobs is not None and not self.stop_event.is_set():
+                        try:
+                            reading_jobs.expire(uid)
+                            memory = reading_jobs.claim(uid)
+                            if memory is not None:
+                                process_reading_job(reading_jobs, reading_service, memory, self.stop_event.is_set,
+                                    authorized=lambda uid=uid: self.account_enabled(uid))
+                                processed = True
+                        except Exception:
+                            logger.warning('Reading worker unavailable; pending jobs remain stored')
                 except Exception:
                     logger.warning('Memory worker unavailable; pending jobs remain stored')
             if not processed:

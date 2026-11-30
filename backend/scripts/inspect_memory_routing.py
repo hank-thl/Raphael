@@ -79,7 +79,8 @@ def collect(db, uid, text=None, limit=5, *, failed_only=False):
             checks.append(recheck_plan)
             candidate = next(({'analysis_id': a['_id'], 'candidate_id': m['_id']}
                 for a in analyses for m in a.get('memories', [])
-                if digest([plan['match_version'], uid, a['_id'], m['_id']]) == plan['_id']), None)
+                if plan['_id'] in (digest([plan['match_version'], uid, a['_id'], m['_id']]),
+                    digest(['matching-retrieval-v1', digest([plan['match_version'], uid, a['_id'], m['_id']])]))), None)
             routes.append({'route_id': plan['_id'], 'sources_eligible': True,
                 'match_version': plan['match_version'], 'candidate': candidate,
                 'decision': plan['decision'], 'expected_revision': plan['expected_revision'],

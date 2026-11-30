@@ -12,13 +12,15 @@ from app.core.config import Settings, get_settings
 from app.db import get_database
 from app.repositories.records import RecordsRepository, decode_cursor
 from app.schemas.record import RecordCreate, RecordPage, RecordResponse
+from app.services.memory_completion import build_completion
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/records", tags=["records"], dependencies=[Depends(get_current_user)])
 
 
-def get_records_repository(request: Request) -> RecordsRepository:
-    return RecordsRepository(get_database(request)["records"])
+def get_records_repository(request: Request, settings=Depends(get_settings)) -> RecordsRepository:
+    db = get_database(request)
+    return RecordsRepository(db['records'], completion=build_completion(db, settings))
 
 
 @contextmanager

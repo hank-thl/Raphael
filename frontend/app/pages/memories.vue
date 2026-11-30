@@ -24,6 +24,7 @@ const cursor = ref<string | null>(initial.value?.next_cursor || null)
 const details = ref<Record<string, MemoryDetail>>({})
 const loadingDetails = ref<Record<string, boolean>>({})
 const detailErrors = ref<Record<string, boolean>>({})
+const selectedSources = ref<Record<string, string[]>>({})
 const busy = ref(false)
 const summaryRefreshKey = ref(0)
 const firstError = browsing.value ? initialError.value : catalogError.value
@@ -32,7 +33,7 @@ const removedNotice = ref(false)
 let active = true
 let generation = 0
 const dateLabel = (value: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei' }).format(new Date(value))
-function clear() { items.value = []; details.value = {}; cursor.value = null; busy.value = false; clearNuxtData(key); generation++ }
+function clear() { items.value = []; details.value = {}; selectedSources.value = {}; cursor.value = null; busy.value = false; clearNuxtData(key); generation++ }
 function handleError(error: unknown) {
   if ([401, 403, 409].includes(recordErrorStatus(error) || 0)) { clear(); catalog.value = undefined; clearNuxtData(topicKey) }
   errorKey.value = recordErrorStatus(error) === 403 ? 'memoryLibrary.forbidden' : 'memoryLibrary.failed'
@@ -53,7 +54,7 @@ async function load(more = false) {
     const rows = more ? [...items.value, ...page.items] : page.items
     items.value = [...new Map(rows.map(row => [row.id, row])).values()]
     cursor.value = page.next_cursor
-    if (!more) details.value = {}
+    if (!more) { details.value = {}; selectedSources.value = {} }
     clearNuxtData(key)
   } catch (error) { if (active && generation === requestGeneration) handleError(error) }
   finally { if (active && generation === requestGeneration) busy.value = false }
@@ -77,15 +78,22 @@ watch([selectedTopic, unclassified], () => {
   if (browsing.value) void load()
   else void loadTopics()
 })
-async function showDetails(id: string) {
+async function showDetails(id: string, force = false) {
   if (busy.value || loadingDetails.value[id]) return
-  if (details.value[id]) { delete details.value[id]; return }
+  if (details.value[id]) {
+    if (!force) { delete details.value[id]; delete selectedSources.value[id]; return }
+    delete details.value[id]
+  }
   loadingDetails.value[id] = true; detailErrors.value[id] = false
   const version = generation
   try {
     if (!await sameAccount()) return
     const detail = await $fetch<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}`, { retry: 0 })
-    if (active && version === generation && items.value.some(row => row.id === id)) details.value[id] = detail
+    if (active && version === generation && items.value.some(row => row.id === id)) {
+      details.value[id] = detail
+      // Reconcile a tree/version that changed while this card was open.
+      items.value = items.value.map(row => row.id === id ? { ...row, ...detail } : row)
+    }
   } catch (error) {
     if (!active || version !== generation) return
     if (recordErrorStatus(error) === 404) {
@@ -93,6 +101,14 @@ async function showDetails(id: string) {
     } else if ([401, 403].includes(recordErrorStatus(error) || 0)) handleError(error)
     else detailErrors.value[id] = true
   } finally { if (active) loadingDetails.value[id] = false }
+}
+async function showNodeSources(id: string, ids: string[]) {
+  if (busy.value) return
+  selectedSources.value[id] = ids
+  await showDetails(id, true)
+  if (!active || !details.value[id]) return
+  await nextTick()
+  document.getElementById(`versions-${id}`)?.scrollIntoView({ block: 'nearest' })
 }
 async function onFocus() {
   try { await sameAccount() } catch (error) { if (active) handleError(error) }
@@ -132,17 +148,19 @@ onBeforeUnmount(() => { active = false; clearNuxtData(key); clearNuxtData(topicK
       <ol v-if="browsing" class="space-y-4" :aria-busy="busy">
         <li v-for="item in items" :key="item.id" class="rounded-2xl border border-chat-line bg-white/60 p-4 md:p-6">
           <div class="mb-3 flex flex-wrap gap-2 text-xs text-chat-muted"><span class="rounded-md bg-[#e8ecdf] px-2 py-1">{{ t('memoryLibrary.candidate') }}</span><span class="px-1 py-1">{{ t(`memoryLibrary.evidence.${item.evidence_type}`) }}</span><span v-if="item.status" class="px-1 py-1">{{ t(`memoryLibrary.states.${item.status}`) }}</span></div>
-          <p class="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere md:text-base">{{ item.text }}</p>
+          <MemoryReadingTree v-if="item.reading_tree" :tree="item.reading_tree" @sources="showNodeSources(item.id, $event)" />
+          <p v-else class="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere md:text-base">{{ item.text }}</p>
           <div v-if="item.topics.length" class="mt-3 flex flex-wrap items-center gap-2 text-xs text-chat-muted"><span>{{ t('memoryLibrary.topics') }}</span><span v-for="topic in item.topics" :key="topic" class="rounded-md bg-[#edf1e9] px-2 py-1 wrap-anywhere">{{ topic }}</span></div>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-chat-muted"><time :datetime="item.updated_at">{{ t('memoryLibrary.updated', { time: dateLabel(item.updated_at) }) }}</time><button type="button" class="min-h-11 rounded-lg px-2 text-chat-green underline underline-offset-4 disabled:opacity-50" :disabled="busy || loadingDetails[item.id]" :aria-expanded="!!details[item.id]" :aria-controls="`versions-${item.id}`" @click="showDetails(item.id)">{{ loadingDetails[item.id] ? t('common.loading') : details[item.id] ? t('memoryLibrary.hide') : t('memoryLibrary.show', { count: item.revision }) }}</button></div>
           <p v-if="detailErrors[item.id]" role="alert" class="text-xs text-chat-error">{{ t('memoryLibrary.detailFailed') }}</p>
+          <p v-if="details[item.id] && selectedSources[item.id]" class="mt-3 text-xs text-chat-green">{{ t('memoryLibrary.highlightedSources') }}</p>
           <ol v-if="details[item.id]" :id="`versions-${item.id}`" class="mt-4 space-y-5 border-t border-chat-line pt-5">
             <li v-for="version in details[item.id]!.versions" :key="version.revision" class="space-y-2 text-sm">
               <h2 class="font-medium">{{ t('memoryLibrary.version', { count: version.revision }) }}</h2>
               <p class="whitespace-pre-wrap leading-relaxed wrap-anywhere">{{ version.text }}</p>
               <div v-if="version.topics.length" class="flex flex-wrap gap-2 text-xs text-chat-muted"><span>{{ t('memoryLibrary.topics') }}</span><span v-for="topic in version.topics" :key="topic">{{ topic }}</span></div>
               <p class="text-xs text-chat-muted">{{ t('memoryLibrary.quotes') }}</p>
-              <blockquote v-for="(source, index) in version.evidence.sources" :key="`${source.record_id}-${index}`" class="border-l-2 border-[#c7d4bb] pl-3 whitespace-pre-wrap text-xs leading-relaxed text-chat-muted wrap-anywhere">{{ source.quote }}</blockquote>
+              <blockquote v-for="(source, index) in version.evidence.sources" :key="`${source.record_id}-${index}`" class="border-l-2 border-[#c7d4bb] pl-3 whitespace-pre-wrap text-xs leading-relaxed text-chat-muted wrap-anywhere" :class="selectedSources[item.id]?.includes(source.record_id) ? 'rounded-r-lg bg-teal-50 py-2' : ''">{{ source.quote }}</blockquote>
             </li>
           </ol>
         </li>

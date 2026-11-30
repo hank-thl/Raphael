@@ -188,3 +188,59 @@ def test_invalid_topic_filters_fail_without_query(preview, query):
     client, reader, rows = preview
     assert client.get('/memories', params=query).status_code == 422
     reader.memories.collection.find.assert_not_called()
+
+
+def attach_reading_tree(row, model='gemini-test'):
+    from app.services.memory_answer import MemoryAnswerService
+    from app.services.memory_tree_preview import PROMPT_VERSION, CONTRACT_VERSION
+    row['reading_tree'] = {'revision': row['revision'], 'fingerprint': MemoryAnswerService.dependency(row)['fingerprint'],
+        'prompt_version': PROMPT_VERSION, 'contract_version': CONTRACT_VERSION, 'model': model,
+        'generated_at': datetime.now(timezone.utc), 'tree': {'title': '整理結果', 'nodes': [
+            {'node_id': 1, 'parent_id': None, 'text': '感受：舒服', 'source_record_ids': ['source']}]}}
+
+
+def configure_reading_model():
+    from dataclasses import replace
+    from app.core.config import get_settings
+    settings = app.dependency_overrides[get_settings]()
+    app.dependency_overrides[get_settings] = lambda: replace(settings, gemini_model='gemini-test')
+
+
+def test_list_and_detail_return_only_valid_tree_without_generation_or_writes(preview, monkeypatch):
+    client, reader, rows = preview
+    configure_reading_model(); attach_reading_tree(rows[0])
+    provider = Mock(side_effect=AssertionError('GET must not call Gemini'))
+    monkeypatch.setattr('app.services.gemini.GeminiExtractor.generate', provider)
+    response = client.get('/memories')
+    row = next(r for r in response.json()['items'] if r['id'] == rows[0]['_id'])
+    assert row['reading_tree'] == rows[0]['reading_tree']['tree']
+    assert set(row['reading_tree']) == {'title', 'nodes'}
+    detail = client.get('/memories/' + rows[0]['_id'])
+    assert detail.json()['reading_tree'] == row['reading_tree']
+    assert detail.json()['versions'][0]['evidence']['sources'][0]['quote'] == '原文引用'
+    assert detail.headers['cache-control'] == 'no-store'
+    reader.memories.collection.update_one.assert_not_called(); provider.assert_not_called()
+
+
+@pytest.mark.parametrize('case', ['revision', 'fingerprint', 'prompt', 'model', 'source', 'cycle', 'shape'])
+def test_stale_or_corrupt_tree_falls_back_to_existing_text(preview, case):
+    client, reader, rows = preview
+    configure_reading_model(); attach_reading_tree(rows[0]); saved = rows[0]['reading_tree']
+    if case == 'revision': saved['revision'] = 2
+    elif case == 'fingerprint': saved['fingerprint'] = 'wrong'
+    elif case == 'prompt': saved['prompt_version'] = 'old'
+    elif case == 'model': saved['model'] = 'other'
+    elif case == 'source': saved['tree']['nodes'][0]['source_record_ids'] = ['foreign']
+    elif case == 'cycle': saved['tree']['nodes'][0]['parent_id'] = 1
+    elif case == 'shape': saved['tree']['nodes'] = []
+    response = client.get('/memories/' + rows[0]['_id'])
+    assert response.status_code == 200
+    assert response.json()['reading_tree'] is None and response.json()['text'] == 'AI candidate'
+
+
+def test_invalid_sources_hide_tree_and_memory(preview):
+    client, reader, rows = preview
+    configure_reading_model(); attach_reading_tree(rows[0])
+    reader.get_eligible.side_effect = None; reader.get_eligible.return_value = None
+    assert client.get('/memories').json()['items'] == []
+    assert client.get('/memories/' + rows[0]['_id']).status_code == 404

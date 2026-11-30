@@ -171,10 +171,10 @@
   },
   "memory": {
     "pending": "AI 排隊中",
-    "running": "AI 分析中",
+    "running": "AI 整理中",
     "succeeded": "AI 已分析",
-    "failed": "AI 分析失敗，原文已保留",
-    "retry": "重試分析",
+    "failed": "AI 整理未完成，原文已保留",
+    "retry": "重試整理",
     "retrying": "重試中…",
     "unavailable": "暫時無法查詢 AI 狀態",
     "refresh": "重新查詢"
@@ -211,7 +211,9 @@
     "chooseTopic": "選擇主題，查看相關記憶。",
     "unclassified": "尚未分類",
     "backTopics": "所有主題",
-    "count": "{count} 筆記憶"
+    "count": "{count} 筆記憶",
+    "nodeSources": "查看此節點來源",
+    "highlightedSources": "已標示此節點引用的原文。"
   },
   "topicSummary": {
     "title": "AI 主題統整",

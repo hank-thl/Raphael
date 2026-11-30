@@ -15,6 +15,7 @@ from app.repositories.conversations import ConversationsRepository
 from app.services.chat import ChatService
 from app.services.chat_answer import build_chat_answerer
 from app.services.conversations import ConversationService
+from app.services.memory_completion import build_completion
 
 router = APIRouter(prefix='/chat', tags=['chat'])
 
@@ -34,7 +35,8 @@ def get_chat_service(request: Request, settings=Depends(get_settings)):
                                    MemoriesRepository(db['memories']))
     answerer = build_chat_answerer(reader, db, settings)
     return ChatService(ChatRepository(db['records'], db['conversations']),
-                       ConversationService(ConversationsRepository(db['conversations']), answerer))
+                       ConversationService(ConversationsRepository(db['conversations']), answerer),
+                       completion=build_completion(db, settings))
 
 
 def flags(uid, settings):

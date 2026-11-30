@@ -11,12 +11,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pymongo.errors import PyMongoError
 
 from app.core.ai_access import require_ai_user
+from app.core.config import get_settings
 from app.db import get_database
 from app.repositories.analyses import AnalysesRepository
 from app.repositories.memories import MemoriesRepository
 from app.repositories.content_types import normalize_name
 from app.services.memory_capture import MemoryCaptureService
 from app.services.memory_versions import MemoryVersionsService
+from app.services.memory_reading import MemoryReadingService
 
 router = APIRouter(prefix='/memories', tags=['memories'])
 
@@ -45,12 +47,16 @@ def decode_boundary(cursor):
         raise HTTPException(400, '無效的分頁游標') from None
 
 
-def summary(row):
+def summary(row, model=''):
     content = row['versions'][-1]['content']
+    # Caller has already validated owner and all original sources. Never generate on GET.
+    reading = MemoryReadingService(None, None, model)
+    tree = row['reading_tree']['tree'] if reading.current(row) else None
     return {'id': row['_id'], 'revision': row['revision'], 'updated_at': row['updated_at'],
             'text': content['text'], 'kind': content['kind'], 'status': content['status'],
             'topics': content.get('topics', []),
-            'evidence_type': content['evidence']['type'], 'time_text': content['time_text']}
+            'evidence_type': content['evidence']['type'], 'time_text': content['time_text'],
+            'reading_tree': tree}
 
 
 @router.get('/topics')
@@ -76,7 +82,7 @@ def topic_catalog(user=Depends(require_ai_user), reader=Depends(get_memory_reade
 
 
 @router.get('')
-def list_memories(user=Depends(require_ai_user), reader=Depends(get_memory_reader),
+def list_memories(user=Depends(require_ai_user), reader=Depends(get_memory_reader), settings=Depends(get_settings),
                   limit: Annotated[int, Query(ge=1, le=20)] = 10,
                   cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
                   topic: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
@@ -104,7 +110,7 @@ def list_memories(user=Depends(require_ai_user), reader=Depends(get_memory_reade
             names = eligible['versions'][-1]['content'].get('topics', [])
             if (topic is not None and topic not in names) or (unclassified and names):
                 continue
-            items.append(summary(eligible))
+            items.append(summary(eligible, settings.gemini_model))
         # Cursor follows scanned rows, even when all their sources are invalid.
         return {'items': items, 'next_cursor': encode_boundary(scanned[limit - 1]) if len(scanned) > limit else None}
     except PyMongoError:
@@ -112,7 +118,7 @@ def list_memories(user=Depends(require_ai_user), reader=Depends(get_memory_reade
 
 
 @router.get('/{memory_id}')
-def memory_detail(memory_id: str, user=Depends(require_ai_user), reader=Depends(get_memory_reader)):
+def memory_detail(memory_id: str, user=Depends(require_ai_user), reader=Depends(get_memory_reader), settings=Depends(get_settings)):
     if not re.fullmatch(r'[a-f0-9]{64}', memory_id):
         raise HTTPException(404, '找不到記憶')
     try:
@@ -121,6 +127,6 @@ def memory_detail(memory_id: str, user=Depends(require_ai_user), reader=Depends(
         raise HTTPException(503, '記憶服務暫時無法使用') from None
     if row is None or row.get('lifecycle') != 'candidate':
         raise HTTPException(404, '找不到記憶')
-    return {**summary(row), 'versions': [
+    return {**summary(row, settings.gemini_model), 'versions': [
         {'revision': version['revision'], 'created_at': version['created_at'], 'topics': [], **version['content']}
         for version in row['versions']]}

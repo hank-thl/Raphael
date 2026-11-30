@@ -2,6 +2,7 @@
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from app.repositories.embedding_jobs import pending_embedding
+from app.repositories.reading_jobs import pending_reading
 
 
 class VersionConflict(ValueError):
@@ -20,7 +21,8 @@ class MemoriesRepository:
             [('updated_at', -1), ('_id', -1)])
 
     def create_once(self, document):
-        document = {**document, 'embedding_processing': pending_embedding(document['revision'])}
+        document = {**document, 'embedding_processing': pending_embedding(document['revision']),
+                    'reading_processing': pending_reading(document['revision'])}
         try:
             self.collection.insert_one(document)
             return document
@@ -35,7 +37,8 @@ class MemoriesRepository:
             {'_id': identifier, 'user_uid': uid, 'revision': expected_revision},
             {'$push': {'versions': version}, '$inc': {'revision': 1},
              '$set': {'updated_at': version['created_at'],
-                      'embedding_processing': pending_embedding(expected_revision + 1)}},
+                      'embedding_processing': pending_embedding(expected_revision + 1),
+                      'reading_processing': pending_reading(expected_revision + 1)}},
             return_document=ReturnDocument.AFTER,
         )
         if updated is None:

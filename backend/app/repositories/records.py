@@ -19,10 +19,10 @@ def utc_now() -> datetime:
     return now.replace(microsecond=now.microsecond // 1000 * 1000)
 
 
-def record_response(document: dict[str, Any], *, include_processing: bool = False) -> RecordResponse:
+def record_response(document: dict[str, Any], *, include_processing: bool = False, processing=None) -> RecordResponse:
     return RecordResponse(id=str(document["_id"]), content=document["content"],
                           created_at=document["created_at"],
-                          memory_processing=memory_status_response(document) if include_processing else None)
+                          memory_processing=(processing if processing is not None else memory_status_response(document)) if include_processing else None)
 
 
 def encode_cursor(document: dict[str, Any]) -> str:
@@ -47,8 +47,9 @@ def decode_cursor(value: str) -> tuple[datetime, ObjectId]:
 
 
 class RecordsRepository:
-    def __init__(self, collection: Any):
+    def __init__(self, collection: Any, completion=None):
         self.collection = collection
+        self.completion = completion
 
     def create(self, uid: str, content: str, *, analyze: bool = False) -> RecordResponse:
         document = {"_id": ObjectId(), "user_uid": uid, "content": content,
@@ -70,8 +71,9 @@ class RecordsRepository:
             ]
         rows = list(self.collection.find(query).sort([("created_at", -1), ("_id", -1)]).limit(limit + 1))
         documents = rows[:limit]
+        statuses = self.completion.statuses(uid, documents) if include_processing and self.completion else {}
         return RecordPage(
-            items=[record_response(row, include_processing=include_processing) for row in documents],
+            items=[record_response(row, include_processing=include_processing, processing=statuses.get(str(row['_id']))) for row in documents],
             next_cursor=encode_cursor(documents[-1]) if len(rows) > limit else None,
         )
 

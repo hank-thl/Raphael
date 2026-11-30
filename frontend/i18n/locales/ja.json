@@ -171,10 +171,10 @@
   },
   "memory": {
     "pending": "AI処理待ち",
-    "running": "AI分析中",
+    "running": "AI が整理中",
     "succeeded": "AI分析済み",
-    "failed": "AI分析に失敗しました。原文は保存されています。",
-    "retry": "分析を再試行",
+    "failed": "AI による整理は未完了です。原文は保存されています。",
+    "retry": "整理を再試行",
     "retrying": "再試行中…",
     "unavailable": "AIの状態を取得できません",
     "refresh": "再確認"
@@ -211,7 +211,9 @@
     "chooseTopic": "トピックを選んで関連するメモリーを表示します。",
     "unclassified": "未分類",
     "backTopics": "すべてのトピック",
-    "count": "{count} 件のメモリー"
+    "count": "{count} 件のメモリー",
+    "nodeSources": "この項目の出典を見る",
+    "highlightedSources": "この項目が参照する原文を強調表示しています。"
   },
   "topicSummary": {
     "title": "AIトピック要約",

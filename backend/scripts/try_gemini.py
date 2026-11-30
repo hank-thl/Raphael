@@ -50,6 +50,12 @@ def example(case: str) -> ExtractionInput:
             target=SourceRecord(record_id="sample_1", content=TOPIC_CASES[case], created_at=stamp),
             timezone="Asia/Taipei", existing_topics=TOPIC_CATALOG,
         )
+    if case in ("work_intent", "work_context", "unclear_followup"):
+        text = "測試看看記憶的整合怎麼樣" if case != "unclear_followup" else "試試看這個怎麼樣"
+        return ExtractionInput(
+            target=SourceRecord(record_id="sample_2", content=text, created_at=stamp),
+            context=([SourceRecord(record_id="sample_1", content="正在開發 Raphael 的記憶整合功能。", created_at=stamp)]
+                     if case == "work_context" else []), timezone="Asia/Taipei")
     if case == "context":
         return ExtractionInput(
             target=SourceRecord(record_id="sample_2", content="茶飲70元，甜點110元。", created_at=stamp),
@@ -62,7 +68,7 @@ def example(case: str) -> ExtractionInput:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=["multi", "context", "noise", *TOPIC_CASES], default="multi")
+    parser.add_argument("--case", choices=["multi", "context", "noise", "work_intent", "work_context", "unclear_followup", *TOPIC_CASES], default="multi")
     parser.add_argument("--dry-run", action="store_true", help="Show synthetic input without calling Gemini")
     parser.add_argument("--with-categories", action="store_true", help="Read/write only synthetic-owner content types in MongoDB; never read records")
     parser.add_argument("--read-timeout", type=float, default=120, help="Response inactivity timeout in seconds (1-300, default 120)")

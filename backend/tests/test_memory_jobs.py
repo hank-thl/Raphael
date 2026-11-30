@@ -160,7 +160,9 @@ def test_worker_success_and_skip_are_distinct_from_failure():
     jobs, capture, router, row = fixture_job()
     process_job(jobs, capture, router, row)
     capture.capture.assert_called_once_with('owner', str(row['_id']))
-    router.route.assert_called_once_with('owner', 'analysis', 'candidate')
+    assert router.route.call_count == 1
+    assert router.route.call_args.args == ('owner', 'analysis', 'candidate')
+    assert callable(router.route.call_args.kwargs['checkpoint'])
     assert jobs.finish.call_args.args[1] == 'succeeded'
     capture.capture.return_value = ({'_id': 'skip-analysis', 'memories': []}, False)
     router.reset_mock()

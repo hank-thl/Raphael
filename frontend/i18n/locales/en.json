@@ -171,10 +171,10 @@
   },
   "memory": {
     "pending": "AI queued",
-    "running": "AI analyzing",
+    "running": "AI processing",
     "succeeded": "AI analyzed",
-    "failed": "AI analysis failed. Your entry is saved.",
-    "retry": "Retry analysis",
+    "failed": "AI processing incomplete; original text preserved",
+    "retry": "Retry processing",
     "retrying": "Retrying…",
     "unavailable": "AI status is temporarily unavailable",
     "refresh": "Check again"
@@ -211,7 +211,9 @@
     "chooseTopic": "Choose a topic to view related memories.",
     "unclassified": "Unclassified",
     "backTopics": "All topics",
-    "count": "Memories: {count}"
+    "count": "Memories: {count}",
+    "nodeSources": "View sources for this node",
+    "highlightedSources": "Original excerpts cited by this node are highlighted."
   },
   "topicSummary": {
     "title": "AI topic summary",

@@ -10,6 +10,17 @@ export interface MemorySummary extends MemoryContent {
   revision: number
   updated_at: string
   evidence_type: 'explicit' | 'contextual' | 'inferred'
+  reading_tree?: MemoryReadingTree | null
+}
+export interface MemoryTreeNode {
+  node_id: number
+  parent_id: number | null
+  text: string
+  source_record_ids: string[]
+}
+export interface MemoryReadingTree {
+  title: string
+  nodes: MemoryTreeNode[]
 }
 export interface MemoryDetail extends MemorySummary {
   versions: (MemoryContent & { revision: number; created_at: string; evidence: {

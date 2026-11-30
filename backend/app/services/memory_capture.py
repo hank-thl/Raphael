@@ -23,11 +23,12 @@ def snapshots(data):
 
 
 class MemoryCaptureService:
-    def __init__(self, records, analyses, classifier, model: str):
+    def __init__(self, records, analyses, classifier, model: str, *, recent_context=False):
         self.records = records
         self.analyses = analyses
         self.classifier = classifier
         self.model = model
+        self.recent_context = recent_context
 
     def load(self, uid, target_id, context_ids, timezone_name):
         if not uid or not isinstance(uid, str):
@@ -47,8 +48,30 @@ class MemoryCaptureService:
             rows.append(SourceRecord(record_id=str(row['_id']), content=row['content'], created_at=row['created_at']))
         return ExtractionInput(target=rows[0], context=rows[1:], timezone=timezone_name)
 
-    def capture(self, uid, target_id, context_ids=(), timezone_name='Asia/Taipei'):
-        data = self.load(uid, target_id, context_ids, timezone_name)
+    def recent_context_ids(self, uid, target):
+        # The records collection contains user input; assistant replies live elsewhere.
+        oid = ObjectId(target.record_id)
+        query = {'user_uid': uid, 'deleted_at': None, '$or': [
+            {'created_at': {'$lt': target.created_at}},
+            {'created_at': target.created_at, '_id': {'$lt': oid}}]}
+        rows = self.records.find(query).sort([('created_at', -1), ('_id', -1)]).limit(3)
+        selected, size = [], 0
+        for row in rows:
+            # Fail closed even if a repository implementation ignores its filter.
+            if (row.get('user_uid') != uid or row.get('deleted_at') is not None
+                    or (row['created_at'], row['_id']) >= (target.created_at, oid)):
+                continue
+            if size + len(row['content']) > 4000:
+                break  # Do not cut a quote or silently jump over intervening context.
+            selected.append(str(row['_id']))
+            size += len(row['content'])
+        return list(reversed(selected))
+
+    def capture(self, uid, target_id, context_ids=None, timezone_name='Asia/Taipei'):
+        if context_ids is None and self.recent_context:
+            target = self.load(uid, target_id, (), timezone_name).target
+            context_ids = self.recent_context_ids(uid, target)
+        data = self.load(uid, target_id, context_ids or (), timezone_name)
         source_snapshot = snapshots(data)
         identifier = digest({'uid': uid, 'sources': source_snapshot, 'timezone': timezone_name,
                              'model': self.model, 'prompt': PROMPT_VERSION, 'contract': CONTRACT_VERSION})

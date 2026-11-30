@@ -5,16 +5,17 @@ from app.repositories.records import record_response
 
 
 class ChatService:
-    def __init__(self, repository, conversations):
+    def __init__(self, repository, conversations, completion=None):
         self.repository, self.conversations = repository, conversations
+        self.completion = completion
 
-    def entry(self, uid, row, *, capture, ai, turns=None):
+    def entry(self, uid, row, *, capture, ai, turns=None, processing=None):
         if row.get('kind') == 'conversation':
             turn = turns[row['_id']] if turns is not None else self.conversations.public(uid, [row])[0]
             return {'id': f"conversation:{row['_id']}", 'created_at': row['created_at'],
                     'record': None, 'turn': turn, 'mode': 'dialogue', 'request_id': row['request_id'],
                     'needs_answer': False}
-        record = record_response(row, include_processing=capture).model_dump(mode='json')
+        record = record_response(row, include_processing=capture, processing=processing).model_dump(mode='json')
         turn = None
         rid = row.get('chat_request_id')
         dialogue = row.get('chat_mode') == 'dialogue'
@@ -37,14 +38,16 @@ class ChatService:
         if ai and record_ids:
             turn_rows.extend(self.repository.conversations.find({'user_uid': uid, 'source_record_id': {'$in': record_ids}}))
         turns = {row['id']: row for row in self.conversations.public(uid, turn_rows)} if turn_rows else {}
-        return {'items': [self.entry(uid, row, capture=capture, ai=ai, turns=turns) for row in selected],
+        statuses = self.completion.statuses(uid, [r for r in selected if r['kind'] == 'record']) if capture and self.completion else {}
+        return {'items': [self.entry(uid, row, capture=capture, ai=ai, turns=turns, processing=statuses.get(str(row['_id']))) for row in selected],
                 'next_cursor': encode_cursor(rows[limit - 1]) if len(rows) > limit else None}
 
     def get(self, uid, request_id, *, capture, ai):
         row = self.repository.get(uid, request_id)
         if row is None or row.get('deleted_at') is not None:
             return None
-        return self.entry(uid, row, capture=capture, ai=ai)
+        status = self.completion.statuses(uid, [row]).get(str(row['_id'])) if capture and self.completion else None
+        return self.entry(uid, row, capture=capture, ai=ai, processing=status)
 
     def send(self, uid, request_id, content, mode, *, capture, ai):
         # Reject key collisions with old independent dialogue before saving a Record.

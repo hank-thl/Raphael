@@ -36,6 +36,12 @@ SCENARIOS = {
         'incoming': '今天到乙診所看診，另一位醫生也開了外用a酸。', 'expected': 'new'},
     'ambiguous_continuation': {'baselines': ['這次在甲診所治療皮膚，醫生開了口服藥。',
         '上次在乙診所看診，醫生也開了口服藥。'], 'incoming': '醫生還有開外用藥。', 'expected': 'uncertain'},
+    'friend_followup': {'baselines': ['友たちの返信が来ていない泣'],
+        'incoming': '友たちが忙しかったって言った', 'expected': 'supplement'},
+    'friends_ambiguous': {'baselines': ['アキから返信が来ていなくて悲しい。', 'ユキからも返信が来ていない。'],
+        'incoming': '友達が忙しかったって言った', 'expected': 'uncertain'},
+    'different_friend': {'baselines': ['アキから返信が来ていなくて悲しい。'],
+        'incoming': '別の友達のユキが忙しかったって言った', 'expected': 'new'},
     'topic_only': {'baselines': ['今天騎車回家覺得很累。'],
         'incoming': '另外，今天學會一道新菜。', 'expected': 'new'},
 }
