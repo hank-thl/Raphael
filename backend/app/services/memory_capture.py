@@ -22,6 +22,23 @@ def snapshots(data):
     return [row.model_dump(mode='json') for row in [data.target, *data.context]]
 
 
+def evidence_snapshots(document):
+    """Separate audit input from declared semantic dependencies, including legacy data."""
+    supplied = document['source_snapshot']
+    context = document.get('analysis', {}).get('context_record_ids')
+    # Legacy/unknown contracts must retain their conservative dependency set.
+    if context is None:
+        return supplied
+    required = {document['target_record_id'], *context}
+    for item in document['memories']:
+        required.update(source['record_id'] for source in item['evidence']['sources'])
+    selected = [row for row in supplied if row['record_id'] in required]
+    if (not selected or selected[0]['record_id'] != document['target_record_id']
+            or {row['record_id'] for row in selected} != required):
+        raise ValueError('invalid_dependency_snapshot')
+    return selected
+
+
 class MemoryCaptureService:
     def __init__(self, records, analyses, classifier, model: str, *, recent_context=False):
         self.records = records
@@ -112,10 +129,12 @@ class MemoryCaptureService:
         if document is None:
             return None
         try:
-            current = self.load(uid, document['target_record_id'], document['context_record_ids'], document['timezone'])
-        except CaptureError:
+            expected = evidence_snapshots(document)
+            current = self.load(uid, document['target_record_id'],
+                [row['record_id'] for row in expected[1:]], document['timezone'])
+        except (CaptureError, KeyError, ValueError, TypeError):
             return None
-        if snapshots(current) != document['source_snapshot']:
+        if snapshots(current) != expected:
             return None
         # Consumers must use this path, not raw collection reads, for source eligibility.
         return document

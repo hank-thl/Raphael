@@ -1,7 +1,7 @@
 """Explicit routing orchestration; no public API or private-data trigger."""
 from app.schemas.extraction import ExtractionResult
 from app.schemas.matching import MatchDecision
-from app.services.memory_capture import CaptureError, digest, snapshots
+from app.services.memory_capture import evidence_snapshots, CaptureError, digest, snapshots
 from app.services.memory_matching import MATCH_VERSION
 from app.services.matching_candidates import SELECTION_VERSION
 
@@ -44,7 +44,7 @@ class MemoryRoutingService:
                 checkpoint()
                 memories, retrieval = self.candidates.select(uid, candidate, memories, checkpoint=checkpoint)
                 checkpoint()
-            source_ids = set(analysis['context_record_ids']) - {analysis['target_record_id']}
+            source_ids = {row['record_id'] for row in evidence_snapshots(analysis)[1:]}
             if len(source_ids) > 5:
                 raise CaptureError('matching_context_limit')
             options, selected, skipped = [], [], 0

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 
 from app.repositories.memories import VersionConflict
-from app.services.memory_capture import CaptureError, digest, snapshots
+from app.services.memory_capture import CaptureError, digest, snapshots, evidence_snapshots
 from app.schemas.extraction import ExtractionInput, SourceRecord
 
 
@@ -90,18 +90,22 @@ class MemoryVersionsService:
             {'user_uid': uid, '_id': {'$in': list(ids)}})}
         record_ids = set()
         for analysis in analyses.values():
-            for identifier in [analysis['target_record_id'], *analysis['context_record_ids']]:
-                if ObjectId.is_valid(identifier):
-                    record_ids.add(ObjectId(identifier))
+            try:
+                for source in evidence_snapshots(analysis):
+                    if ObjectId.is_valid(source['record_id']):
+                        record_ids.add(ObjectId(source['record_id']))
+            except (KeyError, ValueError, TypeError):
+                continue
         records = {str(row['_id']): row for row in self.capture.records.find(
             {'user_uid': uid, 'deleted_at': None, '_id': {'$in': list(record_ids)}})} if record_ids else {}
         valid = {}
         for identifier, analysis in analyses.items():
             try:
-                rows = [records[key] for key in [analysis['target_record_id'], *analysis['context_record_ids']]]
+                expected = evidence_snapshots(analysis)
+                rows = [records[source['record_id']] for source in expected]
                 sources = [SourceRecord(record_id=str(row['_id']), content=row['content'], created_at=row['created_at']) for row in rows]
                 data = ExtractionInput(target=sources[0], context=sources[1:], timezone=analysis['timezone'])
-                if snapshots(data) == analysis['source_snapshot']:
+                if snapshots(data) == expected:
                     valid[identifier] = {item['_id'] for item in analysis['memories'] if item['user_uid'] == uid}
             except (KeyError, ValueError, TypeError):
                 continue
