@@ -53,7 +53,7 @@ app.include_router(topic_summary_router)
 @app.middleware("http")
 async def private_responses_no_store(request, call_next):
     response = await call_next(request)
-    if request.url.path == '/chat' or request.url.path.startswith('/chat/') or request.url.path.startswith('/knowledge/'):
+    if request.url.path == '/chat' or request.url.path.startswith('/chat/') or request.url.path == '/knowledge' or request.url.path.startswith('/knowledge'):
         response.headers['Cache-Control'] = 'no-store'
     if request.url.path.startswith("/admin/") or request.url.path.startswith("/auth/") or request.url.path == "/records" or request.url.path.startswith("/records/") or request.url.path == "/memories" or request.url.path.startswith("/memories/") or request.url.path == '/topic-summary' or request.url.path == '/conversations' or request.url.path.startswith('/conversations/'):
         response.headers["Cache-Control"] = "no-store"

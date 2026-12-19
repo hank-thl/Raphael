@@ -54,8 +54,8 @@ def process_job(jobs, capture, router, row, stopped=lambda: False, authorized=la
             raise CaptureError('job_no_longer_active')
     try:
         checkpoint()
-        # Do not send recent raw messages indiscriminately. The matcher supplies
-        # authorized historical memory evidence only after standalone extraction.
+        # Capture supplies bounded owner-only raw context; matching then adds
+        # validated historical memory evidence.
         document, _ = capture.capture(row['user_uid'], str(row['_id']))
         outcomes = []
         for candidate in document['memories']:
@@ -94,10 +94,23 @@ class MemoryWorker:
         capture, router = build_pipeline(self.db, self.settings)
         embedding_jobs, embedding_service = None, None
         reading_jobs, reading_service = None, None
+        knowledge_jobs, knowledge_service, knowledge_extractor = None, None, None
         if self.settings.memory_reading_enabled:
             reading_jobs = ReadingJobsRepository(self.db['memories'])
             reading_service = MemoryReadingService(router.versions,
                 GeminiExtractor(self.settings.gemini_api_key, self.settings.gemini_model), self.settings.gemini_model)
+        if self.settings.memory_reading_enabled:
+            from app.repositories.knowledge import KnowledgeRepository
+            from app.repositories.knowledge_jobs import KnowledgeJobs
+            from app.repositories.conversations import ConversationsRepository
+            from app.services.conversations import ConversationService
+            from app.services.chat_answer import build_chat_answerer
+            from app.services.knowledge import KnowledgeService
+            knowledge_jobs = KnowledgeJobs(self.db['knowledge_items'])
+            knowledge_service = KnowledgeService(KnowledgeRepository(self.db['knowledge_items']),
+                ConversationService(ConversationsRepository(self.db['conversations']),
+                    build_chat_answerer(router.versions, self.db, self.settings)))
+            knowledge_extractor = GeminiExtractor(self.settings.gemini_api_key, self.settings.gemini_model)
         if self.settings.memory_embedding_enabled and self.settings.embedding_user_uids:
             embedding_jobs = EmbeddingJobsRepository(self.db['memories'])
             embedding_service = MemoryEmbeddingService(router.versions,
@@ -140,6 +153,18 @@ class MemoryWorker:
                                 processed = True
                         except Exception:
                             logger.warning('Reading worker unavailable; pending jobs remain stored')
+                    if knowledge_jobs is not None and not self.stop_event.is_set():
+                        try:
+                            from app.services.knowledge_reading import process_knowledge_job
+                            knowledge_jobs.expire(uid)
+                            bookmark = knowledge_jobs.claim(uid)
+                            if bookmark is not None:
+                                process_knowledge_job(knowledge_jobs, knowledge_service, knowledge_extractor, bookmark,
+                                    stopped=self.stop_event.is_set, authorized=lambda uid=uid: self.account_enabled(uid),
+                                    topics=lambda uid=uid: MemoryTopics(router.versions).list_names(uid))
+                                processed = True
+                        except Exception:
+                            logger.warning('Knowledge worker unavailable; pending jobs remain stored')
                 except Exception:
                     logger.warning('Memory worker unavailable; pending jobs remain stored')
             if not processed:

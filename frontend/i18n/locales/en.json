@@ -306,6 +306,18 @@
     "saved": "Saved",
     "check": "Check bookmark status",
     "failed": "Unable to check bookmark status. Please try again later.",
-    "unknown": "The result is unconfirmed. Check bookmark status before trying again."
+    "unknown": "The result is unconfirmed. Check bookmark status before trying again.",
+    "libraryTitle": "AI bookmarks",
+    "unverified": "AI-generated · Unverified",
+    "nodeSource": "View original answer passage",
+    "empty": "No matching AI bookmarks yet.",
+    "organizing": "Organizing bookmark…",
+    "treeFailed": "Tree generation was incomplete. The original answer is saved.",
+    "treeMissing": "This bookmark has no reading tree yet.",
+    "original": "View original Q&A",
+    "hideOriginal": "Hide original Q&A",
+    "retryTree": "Retry organization",
+    "generateTree": "Organize bookmark",
+    "noPersonal": "No personal memories to display here yet."
   }
 }

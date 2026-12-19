@@ -129,7 +129,7 @@ onBeforeUnmount(() => { active = false; clearNuxtData(key); clearNuxtData(topicK
       </header>
       <p v-if="errorKey" role="alert" class="mb-5 text-sm text-chat-error">{{ t(errorKey) }}</p>
       <NuxtLink v-if="browsing" to="/memories" class="mb-5 inline-flex min-h-11 items-center text-sm text-chat-green">← {{ t('memoryLibrary.backTopics') }}</NuxtLink>
-      <TopicSummaryPanel v-if="selectedTopic && !errorKey" :topic="selectedTopic" :expected-uid="uid" :refresh-key="summaryRefreshKey" @unauthorized="handleError" />
+      <TopicSummaryPanel v-if="selectedTopic && !errorKey && (items.length > 0 || cursor)" :topic="selectedTopic" :expected-uid="uid" :refresh-key="summaryRefreshKey" @unauthorized="handleError" />
       <section v-if="!browsing && catalog && !errorKey" :aria-label="t('memoryLibrary.topics')">
         <p class="mb-4 text-sm text-chat-muted">{{ t('memoryLibrary.chooseTopic') }}</p>
         <div class="grid gap-3 sm:grid-cols-2">
@@ -140,11 +140,13 @@ onBeforeUnmount(() => { active = false; clearNuxtData(key); clearNuxtData(topicK
             <span class="text-base">{{ t('memoryLibrary.unclassified') }}</span><span class="text-xs text-chat-muted">{{ t('memoryLibrary.count', { count: catalog.unclassified_count }) }}</span>
           </NuxtLink>
         </div>
-        <p v-if="!catalog.total_count" class="py-10 text-center text-sm text-chat-muted">{{ t('memoryLibrary.empty') }}</p>
+        <p v-if="!catalog.total_count" class="py-10 text-center text-sm text-chat-muted">{{ t('knowledge.noPersonal') }}</p>
       </section>
+      <KnowledgeLibrary v-if="uid && !errorKey" :key="`${uid}:${selectedTopic || ''}:${unclassified}`"
+        :expected-uid="uid" :topic="selectedTopic" :unclassified="unclassified" :refresh-key="summaryRefreshKey" @unauthorized="handleError" />
       <p v-if="removedNotice" role="status" class="mb-5 text-sm text-chat-muted">{{ t('memoryLibrary.unavailable') }}</p>
       <p v-if="busy && browsing && !items.length" role="status" class="py-10 text-center text-sm text-chat-muted">{{ t('common.loading') }}</p>
-      <p v-if="browsing && !busy && !items.length && !errorKey" class="py-10 text-center text-sm text-chat-muted">{{ cursor ? t('memoryLibrary.filtered') : t('memoryLibrary.empty') }}</p>
+      <p v-if="browsing && !busy && !items.length && !errorKey" class="py-10 text-center text-sm text-chat-muted">{{ cursor ? t('memoryLibrary.filtered') : t('knowledge.noPersonal') }}</p>
       <ol v-if="browsing" class="space-y-4" :aria-busy="busy">
         <li v-for="item in items" :key="item.id" class="rounded-2xl border border-chat-line bg-white/60 p-4 md:p-6">
           <div class="mb-3 flex flex-wrap gap-2 text-xs text-chat-muted"><span class="rounded-md bg-[#e8ecdf] px-2 py-1">{{ t('memoryLibrary.candidate') }}</span><span class="px-1 py-1">{{ t(`memoryLibrary.evidence.${item.evidence_type}`) }}</span><span v-if="item.status" class="px-1 py-1">{{ t(`memoryLibrary.states.${item.status}`) }}</span></div>

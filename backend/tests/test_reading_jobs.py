@@ -128,7 +128,7 @@ def test_reading_only_worker_ignores_disabled_user_and_does_not_analyze_or_embed
     monkeypatch.setattr(memory_worker, 'build_pipeline', lambda db, settings: (Mock(), Mock()))
     settings = Settings(admin_uid='owner', ai_allowed_uids=frozenset({'disabled'}), memory_reading_enabled=True)
     access = Mock(); access.find_one.return_value = {'enabled': False}
-    worker = memory_worker.MemoryWorker({'records': Mock(), 'memories': Mock(), 'access_users': access}, settings)
+    worker = memory_worker.MemoryWorker({'records': Mock(), 'memories': Mock(), 'access_users': access, 'knowledge_items': Mock(), 'conversations': Mock()}, settings)
     reading.claim.return_value = {'_id': 'memory', 'user_uid': 'owner'}
     def process(jobs, service, row, stopped, authorized):
         assert row['user_uid'] == 'owner' and authorized()

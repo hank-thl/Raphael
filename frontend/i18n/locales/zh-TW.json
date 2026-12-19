@@ -306,6 +306,18 @@
     "saved": "已收藏",
     "check": "確認收藏狀態",
     "failed": "無法確認收藏狀態，請稍後再查詢。",
-    "unknown": "操作結果尚未確認，請先確認收藏狀態。"
+    "unknown": "操作結果尚未確認，請先確認收藏狀態。",
+    "libraryTitle": "AI 收藏",
+    "unverified": "AI 生成・未查證",
+    "nodeSource": "查看原回答段落",
+    "empty": "這裡還沒有相關的 AI 收藏。",
+    "organizing": "正在整理收藏…",
+    "treeFailed": "樹狀整理未完成，原回答已保留。",
+    "treeMissing": "這筆收藏還沒有樹狀整理。",
+    "original": "查看原始問答",
+    "hideOriginal": "收起原始問答",
+    "retryTree": "重試整理",
+    "generateTree": "開始整理",
+    "noPersonal": "這裡尚無可顯示的個人記憶。"
   }
 }
