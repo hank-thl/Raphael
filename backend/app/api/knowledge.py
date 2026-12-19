@@ -17,8 +17,9 @@ from app.services.knowledge import KnowledgeService
 router = APIRouter(prefix='/knowledge', tags=['knowledge'])
 
 
-def get_knowledge_service(request: Request, conversations=Depends(get_conversation_service)):
-    return KnowledgeService(KnowledgeRepository(get_database(request)['knowledge_items']), conversations)
+def get_knowledge_service(request: Request, conversations=Depends(get_conversation_service), settings=Depends(get_settings)):
+    return KnowledgeService(KnowledgeRepository(get_database(request)['knowledge_items']), conversations,
+        embedding_uids=settings.knowledge_user_uids)
 
 
 def execute(action, uid, request_id):
@@ -83,3 +84,14 @@ def reading(request_id: UUID, user=Depends(require_ai_user), service=Depends(get
     expected: Annotated[str | None, Header(alias='X-Raphael-Account', max_length=128)] = None):
     account(user, expected)
     return execute(lambda uid, rid: service.request_reading(uid, rid, settings.gemini_model), user.uid, request_id)
+
+
+@router.get('/sources/{knowledge_id}/{passage_index}')
+def reference(knowledge_id: str, passage_index: int, user=Depends(require_ai_user),
+    service=Depends(get_knowledge_service),
+    expected: Annotated[str | None, Header(alias='X-Raphael-Account', max_length=128)] = None):
+    import re
+    account(user, expected)
+    if not re.fullmatch('[a-f0-9]{64}', knowledge_id) or not 0 <= passage_index <= 9:
+        raise HTTPException(404, detail={'code': 'source_unavailable'})
+    return execute(lambda uid, _: service.reference(uid, knowledge_id, passage_index), user.uid, '')

@@ -6,6 +6,8 @@ from bson import ObjectId
 
 from app.repositories.records import utc_now
 from app.schemas.memory_answer import MemoryAnswer
+from app.schemas.answer_v3 import VERSION as V3, MixedAnswer
+from app.services.answer_provenance import version, record_fingerprint, merge_knowledge_inputs
 from app.services.gemini import GeminiError
 from app.services.memory_answer import ANSWER_PROMPT_VERSION, ANSWER_VERSION, AnswerError, MemoryAnswerService
 from app.services.memory_capture import digest
@@ -14,13 +16,15 @@ from app.services.memory_capture import digest
 logger = logging.getLogger(__name__)
 
 
-def record_fingerprint(row):
-    return digest([row['content'], row['created_at'].isoformat()])
-
 
 class ConversationService:
-    def __init__(self, repository, answerer):
+    def __init__(self, repository, answerer, knowledge_repository=None):
         self.repository, self.answerer = repository, answerer
+        self.knowledge_repository = knowledge_repository
+
+    def source_graph(self, **limits):
+        from app.services.source_graph import SourceGraph
+        return SourceGraph(self.repository, self.knowledge_repository, self.answerer.reader, **limits)
 
     def records_valid(self, uid, row, sources=None):
         """Fresh reads: deleted raw chat context must never survive as prior dialogue."""
@@ -37,10 +41,11 @@ class ConversationService:
 
     def public(self, uid, turns):
         raw_ids = {ref['record_id'] for row in turns if row.get('user_uid') == uid
-                   for ref in row.get('record_inputs', [])}
+                   for ref in (row.get('record_inputs') if isinstance(row.get('record_inputs'), list) else []) if isinstance(ref, dict) and ObjectId.is_valid(ref.get('record_id'))}
         raw_sources = {str(row['_id']): row for row in self.answerer.reader.capture.records.find({
             'user_uid': uid, 'deleted_at': None, '_id': {'$in': [ObjectId(key) for key in raw_ids]}})} if raw_ids else {}
-        identifiers = {item['memory_id'] for row in turns if row['state'] == 'succeeded' for item in row['inputs']}
+        identifiers = {item['memory_id'] for row in turns if row['state'] == 'succeeded' and version(row) != V3
+                       for item in row.get('inputs', []) if isinstance(item, dict) and isinstance(item.get('memory_id'), str)}
         current = {}
         if identifiers:
             reader = self.answerer.reader
@@ -54,19 +59,23 @@ class ConversationService:
             if row['user_uid'] != uid:
                 continue
             state, answer, error = row['state'], None, row.get('error')
-            if not self.records_valid(uid, row, raw_sources):
+            mixed = version(row) == V3 or bool(row.get('knowledge_inputs'))
+            if not mixed and not self.records_valid(uid, row, raw_sources):
                 state, error = 'invalid', 'sources_changed'
             if state == 'running' and row['lease_until'] <= utc_now():
                 state, error = 'failed', 'interrupted'
             if state == 'succeeded':
                 try:
-                    dependencies = row['inputs']
-                    if not all(item['memory_id'] in current and
-                               MemoryAnswerService.dependency(current[item['memory_id']])['fingerprint'] == item['fingerprint']
-                               for item in dependencies):
-                        raise ValueError('sources_changed')
-                    parsed = MemoryAnswer.model_validate(row['answer'])
-                    parsed.validate_sources([current[item['memory_id']] for item in dependencies])
+                    if mixed:
+                        parsed = self.source_graph().conversation(uid, row)['answer']
+                    else:
+                        dependencies = row['inputs']
+                        if not all(item['memory_id'] in current and
+                                   MemoryAnswerService.dependency(current[item['memory_id']])['fingerprint'] == item['fingerprint']
+                                   for item in dependencies):
+                            raise ValueError('sources_changed')
+                        parsed = MemoryAnswer.model_validate(row['answer'])
+                        parsed.validate_sources([current[item['memory_id']] for item in dependencies])
                     answer = parsed.model_dump()
                 except (ValueError, TypeError, KeyError):
                     state, error = 'invalid', 'sources_changed'
@@ -101,7 +110,15 @@ class ConversationService:
             return self.public(uid, [row])[0]
         try:
             previous = [old for old in self.repository.page(uid, limit=3, cursor=(row['created_at'], row['_id']))
-                        if old['_id'] != row['_id'] and old['state'] == 'succeeded' and self.records_valid(uid, old)][:3]
+                        if old['_id'] != row['_id'] and old['state'] == 'succeeded' and self.records_valid(uid, old)
+                        and (version(old) != V3 or getattr(self.answerer, 'answer_version', None) == V3)][:3]
+            checked_previous = []
+            for old in previous:
+                if version(old) == V3:
+                    try: self.source_graph().conversation(uid, old)
+                    except (ValueError, KeyError, TypeError): continue
+                checked_previous.append(old)
+            previous = checked_previous
             inherited = {ref['record_id']: ref for ref in row.get('record_inputs', [])}
             bounded_previous = []
             for old in previous:
@@ -117,16 +134,34 @@ class ConversationService:
             generated = self.answerer.generate(uid, prompt_question, previous)
             if not self.records_valid(uid, row):
                 raise AnswerError('sources_changed')
+            mixed = isinstance(generated['answer'], MixedAnswer)
+            if mixed and (not isinstance(generated.get('prompt_version'), str) or not generated['prompt_version'].strip()):
+                raise AnswerError('invalid_answer')
+            try:
+                knowledge_inputs = merge_knowledge_inputs([old.get('knowledge_inputs', []) for old in previous]
+                    + [generated.get('knowledge_inputs', [])])
+            except (ValueError, KeyError, TypeError):
+                raise AnswerError('invalid_answer') from None
+            if not mixed and knowledge_inputs:
+                raise AnswerError('invalid_answer')
             processing = {'provider': 'gemini', 'model': self.answerer.extractor.model,
-                          'version': ANSWER_VERSION, 'prompt_version': ANSWER_PROMPT_VERSION}
+                          'version': V3 if mixed else ANSWER_VERSION, 'prompt_version': generated.get('prompt_version', ANSWER_PROMPT_VERSION)}
             if source_id:
                 processing['context_version'] = 'unified-record-context-v1'
             retrieval = generated.get('retrieval', {'mode': 'direct'})
             if isinstance(retrieval, dict):
                 processing['retrieval'] = retrieval
+            if mixed:
+                try:
+                    self.source_graph().conversation(uid, {**row, 'state': 'succeeded',
+                        'answer': generated['answer'].model_dump(), 'inputs': generated['inputs'],
+                        'knowledge_inputs': knowledge_inputs, 'processing': processing})
+                except (ValueError, KeyError, TypeError):
+                    raise AnswerError('invalid_answer') from None
             finished = self.repository.finish(row, 'succeeded', answer=generated['answer'].model_dump(),
                 inputs=generated['inputs'], processing=processing,
-                **({'record_inputs': row['record_inputs']} if inherited else {}))
+                **({'record_inputs': row['record_inputs']} if inherited else {}),
+                **({'knowledge_inputs': knowledge_inputs} if mixed else {}))
         except (GeminiError, AnswerError) as exc:
             reason = str(exc) if isinstance(exc, AnswerError) else exc.reason
             known = {'input_limit', 'sources_changed', 'invalid_answer', 'invalid_question',

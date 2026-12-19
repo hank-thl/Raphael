@@ -99,7 +99,7 @@ class MemoryAnswerService:
     def answer(self, uid, question):
         return self.generate(uid, question)['answer']
 
-    def generate(self, uid, question, previous=()):
+    def prepare_payload(self, uid, question, previous=()):
         if not isinstance(question, str) or not question.strip() or len(question) > 10000:
             raise AnswerError('invalid_question')
         memories = self.collect(uid)
@@ -138,6 +138,10 @@ class MemoryAnswerService:
              'latest': version_data(row['versions'][-1]),
              'history': [version_data(version) for version in row['versions'][:-1]]}
             for row in memories]}
+        return payload, memories, before
+
+    def generate(self, uid, question, previous=()):
+        payload, memories, before = self.prepare_payload(uid, question, previous)
         text = json.dumps(payload, ensure_ascii=False)
         if len(text) > MAX_INPUT_CHARS:
             raise AnswerError('input_limit')

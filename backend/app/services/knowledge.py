@@ -1,26 +1,31 @@
 """Explicit bookmarks of currently valid saved answers. No model calls or capture jobs."""
-from app.services.memory_capture import digest
+from app.services.answer_provenance import conversation_snapshot, snapshot_fingerprint, version
+from app.schemas.answer_v3 import VERSION as V3
+from app.services.source_graph import MAX_DEPTH, MAX_NODES
 from app.repositories.knowledge_jobs import KnowledgeJobs
 from app.services.knowledge_reading import current_tree, SAFE_ERRORS
 
 
 class KnowledgeService:
-    def __init__(self, repository, conversations):
+    def __init__(self, repository, conversations, *, embedding_uids=frozenset()):
         self.repository, self.conversations = repository, conversations
+        self.embedding_uids = frozenset(embedding_uids)
+        if getattr(conversations, 'knowledge_repository', None) is None:
+            conversations.knowledge_repository = repository
 
     def source(self, uid, request_id):
         row = self.conversations.repository.get(uid, request_id)
         if row is None or row.get('user_uid') != uid:
             raise ValueError('source_unavailable')
-        public = self.conversations.public(uid, [row])
-        if not public or public[0]['state'] != 'succeeded' or public[0]['answer'] is None:
-            raise ValueError('source_unavailable')
-        # Preserve original passage basis and exact citations, without reclassifying them.
-        snapshot = {key: row.get(key) for key in ('question', 'answer', 'processing', 'created_at',
-            'inputs', 'record_inputs', 'source_record_id')}
-        # Datetimes are serialized explicitly; do not expose database metadata to clients.
-        fingerprint = digest({**snapshot, 'created_at': snapshot['created_at'].isoformat()})
-        return snapshot, fingerprint
+        if version(row) == V3:
+            # Reserve a node/layer for the new bookmark itself.
+            self.conversations.source_graph(max_depth=MAX_DEPTH-1, max_nodes=MAX_NODES-1).conversation(uid, row)
+        else:
+            public = self.conversations.public(uid, [row])
+            if not public or public[0]['state'] != 'succeeded' or public[0]['answer'] is None:
+                raise ValueError('source_unavailable')
+        snapshot = conversation_snapshot(row)
+        return snapshot, snapshot_fingerprint(snapshot)
 
     def status(self, uid, request_id):
         row = self.repository.get(uid, request_id)
@@ -37,6 +42,9 @@ class KnowledgeService:
             raise ValueError('source_conflict')
         row = self.repository.save(uid, request_id, snapshot, fingerprint)
         KnowledgeJobs(self.repository.collection).enqueue(row)
+        if uid in self.embedding_uids:
+            from app.repositories.knowledge_embedding_jobs import KnowledgeEmbeddingJobs
+            KnowledgeEmbeddingJobs(self.repository.collection).enqueue(row)
         # Fresh validation after the write. No stale answer content is returned.
         return self.status(uid, request_id)
 
@@ -49,6 +57,8 @@ class KnowledgeService:
         row = self.repository.get(uid, request_id)
         if not row or row.get('user_uid') != uid or row.get('deleted_at') is not None:
             raise ValueError('source_unavailable')
+        if version(row['snapshot']) == V3:
+            return self.conversations.source_graph().knowledge(uid, row['_id'])
         _, fingerprint = self.source(uid, request_id)
         if fingerprint != row['source_fingerprint']: raise ValueError('source_unavailable')
         return row
@@ -84,3 +94,13 @@ class KnowledgeService:
         jobs.expire(uid)
         row = self.eligible_item(uid, request_id)
         return {'queued': jobs.enqueue(row, retry=True) is not None}
+
+    def reference(self, uid, knowledge_id, passage_index):
+        row = self.conversations.source_graph().knowledge(uid, knowledge_id)
+        passages = row['snapshot']['answer']['passages']
+        if type(passage_index) is not int or not 0 <= passage_index < len(passages):
+            raise ValueError('source_unavailable')
+        passage = passages[passage_index]
+        return {'knowledge_id': row['_id'], 'request_id': row['request_id'], 'passage_index': passage_index,
+            'question': row['snapshot']['question'], 'text': passage['text'], 'basis': passage['basis'],
+            'sources': passage['sources'], 'knowledge_sources': passage.get('knowledge_sources', [])}

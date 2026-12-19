@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SynthesisPassage, SummarySource } from '~/types/topic-summary'
 import type { MemoryDetail } from '~/types/memories'
-const props = defineProps<{ passage: Pick<SynthesisPassage, 'text' | 'sources'> & { basis: string }; sources: Record<string, MemoryDetail['versions'][number]>; sourceBusy: Record<string, boolean>; disabled: boolean; citationStyle?: 'text' | 'icon' }>()
+import type { KnowledgeReference } from '~/types/knowledge-reference'
+const props = defineProps<{ passage: Pick<SynthesisPassage, 'text' | 'sources'> & { basis: string; knowledge_sources?: KnowledgeReference[] }; sources: Record<string, MemoryDetail['versions'][number]>; sourceBusy: Record<string, boolean>; disabled: boolean; citationStyle?: 'text' | 'icon' }>()
 const emit = defineEmits<{ source: [reference: SummarySource] }>()
 const { t } = useI18n()
 const expanded = ref(false)
@@ -18,6 +19,10 @@ const keyOf = (source: SummarySource) => `${source.memory_id}:${source.revision}
       <svg v-if="citationStyle === 'icon'" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 3h9a2 2 0 0 1 2 2v13M5 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" stroke-linejoin="round" /><path d="M7 11h5M7 15h5" stroke-linecap="round" /></svg>
       <template v-else>{{ t('topicSummary.references', { count: passage.sources.length }) }}</template>
     </button></p>
+    <div v-if="passage.knowledge_sources?.length" class="mt-1 space-y-2">
+      <KnowledgeCitation v-for="ref in passage.knowledge_sources" :key="`${ref.knowledge_id}:${ref.passage_index}`"
+        :reference="ref" :memory-sources="sources" :source-busy="sourceBusy" :disabled="disabled" @source="emit('source', $event)" />
+    </div>
     <div v-if="expanded" class="mt-2 rounded-xl border border-chat-line bg-white/60 px-3 py-2 text-xs text-chat-muted">
       <p v-if="passage.basis === 'inferred'" class="mb-1 leading-relaxed">{{ t(citationStyle === 'icon' ? 'topicSummary.interpretationNote' : 'topicSummary.inferenceNote') }}</p>
       <div v-for="(source, number) in passage.sources" :key="keyOf(source)" class="py-1">

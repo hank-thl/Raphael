@@ -118,7 +118,7 @@ def test_feature_factory_keeps_original_answerer_when_off(monkeypatch):
     from types import SimpleNamespace
     from app.api import conversations as api
     from app.core.config import Settings
-    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock()})
+    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock(), 'knowledge_items': Mock()})
     service = api.get_conversation_service(SimpleNamespace(), reader=Mock(), settings=Settings())
     assert type(service.answerer) is MemoryAnswerService
 
@@ -127,7 +127,7 @@ def test_feature_factory_creates_owner_gated_wrapper_when_on(monkeypatch):
     from types import SimpleNamespace
     from app.api import conversations as api
     from app.core.config import Settings
-    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock(), 'memory_embeddings': Mock()})
+    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock(), 'memory_embeddings': Mock(), 'knowledge_items': Mock()})
     service = api.get_conversation_service(SimpleNamespace(), reader=Mock(),
         settings=Settings(admin_uid='owner', atlas_chat_enabled=True))
     assert isinstance(service.answerer, ChatAnswerService) and service.answerer.owner == 'owner'
@@ -150,7 +150,7 @@ def test_factory_only_adds_explicit_atlas_allowlist(monkeypatch):
     from types import SimpleNamespace
     from app.api import conversations as api
     from app.core.config import Settings
-    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock(), 'memory_embeddings': Mock()})
+    monkeypatch.setattr(api, 'get_database', lambda request: {'conversations': Mock(), 'memory_embeddings': Mock(), 'knowledge_items': Mock()})
     settings = Settings(admin_uid='owner', atlas_chat_enabled=True,
         ai_allowed_uids=frozenset({'test', 'another-ai-user'}), atlas_chat_allowed_uids=frozenset({'test'}))
     service = api.get_conversation_service(SimpleNamespace(), reader=Mock(), settings=settings)

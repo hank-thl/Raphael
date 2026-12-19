@@ -11,6 +11,7 @@ from app.api.memories import get_memory_reader
 from app.core.config import get_settings
 from app.core.security import require_csrf
 from app.db import get_database
+from app.repositories.knowledge import KnowledgeRepository
 from app.repositories.conversations import ConversationsRepository, decode_cursor, encode_cursor
 from app.schemas.extraction import StrictModel
 from app.services.conversations import ConversationService
@@ -41,7 +42,7 @@ class Question(StrictModel):
 def get_conversation_service(request: Request, reader=Depends(get_memory_reader), settings=Depends(get_settings)):
     db = get_database(request)
     answerer = build_chat_answerer(reader, db, settings)
-    return ConversationService(ConversationsRepository(db['conversations']), answerer)
+    return ConversationService(ConversationsRepository(db['conversations']), answerer, KnowledgeRepository(db['knowledge_items']))
 
 
 def account(user, expected):

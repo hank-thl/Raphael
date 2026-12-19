@@ -58,12 +58,14 @@ class ConversationsRepository:
                 raise ValueError('request_conflict') from None
             return existing, False
 
-    def finish(self, row, state, *, answer=None, inputs=None, error=None, processing=None, record_inputs=None):
+    def finish(self, row, state, *, answer=None, inputs=None, error=None, processing=None, record_inputs=None, knowledge_inputs=None):
         now = utc_now()
         values = {'state': state, 'answer': answer, 'inputs': inputs or [], 'error': error,
                   'processing': processing, 'updated_at': now}
         if record_inputs is not None:
             values['record_inputs'] = record_inputs
+        if knowledge_inputs is not None:
+            values['knowledge_inputs'] = knowledge_inputs
         return self.collection.find_one_and_update(
             {'_id': row['_id'], 'user_uid': row['user_uid'], 'state': 'running', 'lease_until': {'$gt': now}},
             {'$set': values}, return_document=ReturnDocument.AFTER)

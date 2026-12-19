@@ -41,3 +41,39 @@ def retrieval_context(uid, question, previous, memories):
         query = json.dumps({'current_question': question, 'previous_question': context[0]['question']}, ensure_ascii=False)
     return {'previous': context, 'dependency_fingerprints': retained, 'cited_ids': cited_ids,
             'query': query, 'query_fits': len(query.encode('utf-8')) <= MAX_INPUT_BYTES}
+
+
+def mixed_retrieval_context(uid, question, previous, memories, graph):
+    """Opt-in v3 preparation; legacy chat does not call this until mixed retrieval is enabled."""
+    from app.services.answer_provenance import merge_knowledge_inputs
+    dependencies = {row['_id']: MemoryAnswerService.dependency(row)['fingerprint'] for row in memories}
+    context, retained, cited, knowledge_groups, views = [], {}, [], [], {}
+    for turn in previous[:3]:
+        if turn.get('user_uid') != uid or turn.get('state') != 'succeeded': continue
+        try:
+            parsed = graph.conversation(uid, turn)
+            if not all(dependencies.get(ref['memory_id']) == ref['fingerprint'] for ref in turn['inputs']): continue
+            text = turn['question']
+            if not isinstance(text, str) or not text.strip() or len(text) > 10000: continue
+            answer = parsed['answer']
+            refs = list(dict.fromkeys(ref.memory_id for p in answer.passages for ref in p.sources))
+            if not set(refs) <= {ref['memory_id'] for ref in turn['inputs']}: continue
+            knowledge_groups.append(turn.get('knowledge_inputs', []))
+            retained.update({ref['memory_id']: ref['fingerprint'] for ref in turn['inputs']})
+            cited.extend(mid for mid in refs if mid not in cited)
+            cited_knowledge = {(ref.knowledge_id, ref.passage_index)
+                for p in answer.passages for ref in getattr(p, 'knowledge_sources', [])}
+            for item in parsed['knowledge']:
+                indexes = [i for i in item['passage_indexes'] if (item['_id'], i) in cited_knowledge]
+                if indexes:
+                    old = views.get(item['_id'])
+                    indexes = sorted(set(indexes + (old['passage_indexes'] if old else [])))
+                    views[item['_id']] = {**item, 'passage_indexes': indexes}
+            context.append({**turn, 'answer': answer.model_dump(),
+                'inputs': [{'memory_id': mid, 'fingerprint': dependencies[mid]} for mid in refs]})
+        except (KeyError, TypeError, ValueError): continue
+    query = question if not context else json.dumps({'current_question': question,
+        'previous_question': context[0]['question']}, ensure_ascii=False)
+    return {'previous': context, 'dependency_fingerprints': retained, 'cited_ids': cited,
+        'knowledge_inputs': merge_knowledge_inputs(knowledge_groups), 'knowledge_views': list(views.values()),
+        'query': query, 'query_fits': len(query.encode('utf-8')) <= MAX_INPUT_BYTES}

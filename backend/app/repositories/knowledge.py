@@ -18,6 +18,9 @@ class KnowledgeRepository:
     def get(self, uid, request_id):
         return self.collection.find_one({'_id': identifier(uid, request_id), 'user_uid': uid})
 
+    def get_by_id(self, uid, knowledge_id):
+        return self.collection.find_one({'_id': knowledge_id, 'user_uid': uid})
+
     def save(self, uid, request_id, snapshot, fingerprint):
         now = utc_now()
         query = {'_id': identifier(uid, request_id), 'user_uid': uid, 'source_fingerprint': fingerprint}
@@ -35,7 +38,8 @@ class KnowledgeRepository:
         return self.collection.find_one_and_update(
             {'_id': identifier(uid, request_id), 'user_uid': uid, 'deleted_at': None},
             {'$set': {'deleted_at': utc_now(), 'updated_at': utc_now(),
-                      'reading_processing': {'state': 'cancelled'}}},
+                      'reading_processing': {'state': 'cancelled'},
+                      'embedding_processing': {'state': 'cancelled'}}},
             return_document=ReturnDocument.AFTER)
 
     def page(self, uid, limit, cursor=None):

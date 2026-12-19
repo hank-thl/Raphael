@@ -18,15 +18,32 @@ def build_chat_answerer(reader, db, settings):
     from app.services.memory_search import MemorySearchService
 
     extractor = GeminiExtractor(settings.gemini_api_key, settings.gemini_model)
-    if not settings.atlas_chat_enabled or not settings.admin_uid:
+    if not settings.admin_uid or not (settings.atlas_chat_enabled or settings.knowledge_chat_enabled):
         return MemoryAnswerService(reader, extractor)
     collection = db['memory_embeddings']
     embedder = GeminiEmbedder(settings.gemini_api_key)
     embeddings = MemoryEmbeddingService(reader, MemoryEmbeddingsRepository(collection), embedder)
-    return ChatAnswerService(reader, extractor, embeddings,
+    legacy = ChatAnswerService(reader, extractor, embeddings,
         MemorySearchService(collection, embeddings, embedder), collection,
-        owner=settings.admin_uid, enabled=True, fallback_on_missing=True,
+        owner=settings.admin_uid, enabled=settings.atlas_chat_enabled, fallback_on_missing=True,
         allowed_uids=settings.atlas_chat_allowed_uids)
+    if not settings.knowledge_chat_enabled:
+        return legacy
+    from app.repositories.conversations import ConversationsRepository
+    from app.repositories.knowledge import KnowledgeRepository
+    from app.repositories.knowledge_embeddings import KnowledgeEmbeddingsRepository
+    from app.services.conversations import ConversationService
+    from app.services.knowledge import KnowledgeService
+    from app.services.knowledge_embeddings import KnowledgeEmbeddingService
+    from app.services.knowledge_search import KnowledgeSearchService
+    from app.services.mixed_answer import MixedChatAnswerService
+    knowledge = KnowledgeService(KnowledgeRepository(db['knowledge_items']),
+        ConversationService(ConversationsRepository(db['conversations']), MemoryAnswerService(reader, extractor)))
+    knowledge_embeddings = KnowledgeEmbeddingService(knowledge,
+        KnowledgeEmbeddingsRepository(db['knowledge_embeddings']), embedder)
+    return MixedChatAnswerService(legacy, knowledge, knowledge_embeddings,
+        KnowledgeSearchService(db['knowledge_embeddings'], knowledge_embeddings, embedder), embedder,
+        owner=settings.admin_uid)
 
 
 class ChatAnswerService(MemoryAnswerService):

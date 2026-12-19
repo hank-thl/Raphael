@@ -10,7 +10,8 @@ from app.db import DatabaseConnection
 from app.repositories.analyses import AnalysesRepository
 from app.repositories.conversations import identifier
 from app.repositories.memories import MemoriesRepository
-from app.schemas.memory_answer import MemoryAnswer
+from app.services.answer_provenance import parse_answer, version
+from app.schemas.answer_v3 import VERSION as V3
 from app.services.memory_answer import MemoryAnswerService
 from app.services.memory_capture import MemoryCaptureService
 from app.services.memory_versions import MemoryVersionsService
@@ -35,6 +36,19 @@ def inspect(db, uid, *, question, request_id=None):
     reader = MemoryVersionsService(
         MemoryCaptureService(db['records'], AnalysesRepository(db['analyses']), None, ''),
         MemoriesRepository(db['memories']))
+    knowledge_views = []
+    if version(turn) == V3 or turn.get('knowledge_inputs'):
+        from app.repositories.conversations import ConversationsRepository
+        from app.repositories.knowledge import KnowledgeRepository
+        from app.services.source_graph import SourceGraph
+        try:
+            checked = SourceGraph(ConversationsRepository(db['conversations']),
+                KnowledgeRepository(db['knowledge_items']), reader).conversation(uid, turn)
+            knowledge_views = checked['knowledge']
+        except (ValueError, KeyError, TypeError):
+            # No stale answer, original quotation or cancelled bookmark text.
+            return {'request_id': turn['request_id'], 'error': 'sources_changed',
+                    'answer': None, 'database_written': False, 'provider_calls': 0}
     rows = list(db['memories'].find({'user_uid': uid, 'lifecycle': 'candidate',
                                     '_id': {'$in': [row['memory_id'] for row in dependencies]}}))
     current = {row['_id']: row for row in reader.get_eligible_many(uid, rows)}
@@ -53,8 +67,11 @@ def inspect(db, uid, *, question, request_id=None):
         for version in memory['versions'] for source in version['content']['evidence']['sources'])}
     answer = None
     if len(valid) == len(dependencies):
-        parsed = MemoryAnswer.model_validate(turn['answer'])
-        parsed.validate_sources(list(valid.values()))
+        parsed = parse_answer(turn['answer'], turn.get('processing'))
+        if version(turn) == V3:
+            parsed.validate_sources(list(valid.values()), knowledge_views)
+        else:
+            parsed.validate_sources(list(valid.values()))
         answer = parsed.model_dump()
     cited = {(ref['memory_id'], ref['revision']) for passage in (answer or {}).get('passages', [])
              for ref in passage['sources']}
@@ -78,7 +95,7 @@ def inspect(db, uid, *, question, request_id=None):
                           'history': [version_data(version) for version in memory['versions'][:-1]]})
     dates = {source['record_id']: records[source['record_id']]['created_at'] for memory in valid.values()
              for version in memory['versions'] for source in version['content']['evidence']['sources']}
-    return {'question': turn['question'], 'request_id': turn['request_id'],
+    result = {'question': turn['question'], 'request_id': turn['request_id'],
             'answered_at': turn['updated_at'].isoformat(), 'processing': {
                 key: turn.get('processing', {}).get(key) for key in ('model', 'version', 'prompt_version')},
             'all_memory_inputs_unchanged': len(valid) == len(dependencies),
@@ -87,6 +104,23 @@ def inspect(db, uid, *, question, request_id=None):
             'recorded_from': min(dates.values()).isoformat() if dates else None,
             'recorded_to': max(dates.values()).isoformat() if dates else None,
             'answer': answer, 'memory_inputs': items}
+    if version(turn) == V3:
+        retrieval = turn.get('processing', {}).get('retrieval', {})
+        supplied = {(r['knowledge_id'], i) for r in retrieval.get('knowledge_supplied', [])
+                    for i in r['passage_indexes']}
+        cited_knowledge = {(r['knowledge_id'], r['passage_index']) for p in (answer or {}).get('passages', [])
+                           for r in p.get('knowledge_sources', [])}
+        result['retrieval'] = retrieval
+        result['knowledge_inputs'] = [{'knowledge_id': row['_id'], 'request_id': row['request_id'],
+            'state': 'unchanged', 'passages': [{'passage_index': i,
+                'supplied_to_model': (row['_id'], i) in supplied,
+                'cited': (row['_id'], i) in cited_knowledge,
+                **row['snapshot']['answer']['passages'][i]} for i in row['passage_indexes']]}
+            for row in knowledge_views]
+        for item in items:
+            item['supplied_to_model'] = item['memory_id'] in retrieval.get('memory_supplied_ids', [])
+        result.update(database_written=False, provider_calls=0)
+    return result
 
 
 def main(argv=None):

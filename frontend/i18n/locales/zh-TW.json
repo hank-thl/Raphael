@@ -318,6 +318,9 @@
     "hideOriginal": "收起原始問答",
     "retryTree": "重試整理",
     "generateTree": "開始整理",
-    "noPersonal": "這裡尚無可顯示的個人記憶。"
+    "noPersonal": "這裡尚無可顯示的個人記憶。",
+    "citation": "查看 AI 收藏來源",
+    "citationUnavailable": "此收藏來源已失效或暫時無法讀取。",
+    "personalSource": "查看個人紀錄來源"
   }
 }

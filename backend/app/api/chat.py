@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.security import get_current_user, require_csrf
 from app.db import get_database
 from app.repositories.chat import ChatRepository, decode_cursor
+from app.repositories.knowledge import KnowledgeRepository
 from app.repositories.conversations import ConversationsRepository
 from app.services.chat import ChatService
 from app.services.chat_answer import build_chat_answerer
@@ -35,7 +36,7 @@ def get_chat_service(request: Request, settings=Depends(get_settings)):
                                    MemoriesRepository(db['memories']))
     answerer = build_chat_answerer(reader, db, settings)
     return ChatService(ChatRepository(db['records'], db['conversations']),
-                       ConversationService(ConversationsRepository(db['conversations']), answerer),
+                       ConversationService(ConversationsRepository(db['conversations']), answerer, KnowledgeRepository(db['knowledge_items'])),
                        completion=build_completion(db, settings))
 
 

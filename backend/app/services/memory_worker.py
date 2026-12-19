@@ -95,6 +95,7 @@ class MemoryWorker:
         embedding_jobs, embedding_service = None, None
         reading_jobs, reading_service = None, None
         knowledge_jobs, knowledge_service, knowledge_extractor = None, None, None
+        knowledge_embedding_jobs, knowledge_embeddings = None, None
         if self.settings.memory_reading_enabled:
             reading_jobs = ReadingJobsRepository(self.db['memories'])
             reading_service = MemoryReadingService(router.versions,
@@ -115,6 +116,21 @@ class MemoryWorker:
             embedding_jobs = EmbeddingJobsRepository(self.db['memories'])
             embedding_service = MemoryEmbeddingService(router.versions,
                 MemoryEmbeddingsRepository(self.db['memory_embeddings']), GeminiEmbedder(self.settings.gemini_api_key))
+        if self.settings.knowledge_user_uids:
+            from app.repositories.conversations import ConversationsRepository
+            from app.repositories.knowledge import KnowledgeRepository
+            from app.repositories.knowledge_embeddings import KnowledgeEmbeddingsRepository
+            from app.repositories.knowledge_embedding_jobs import KnowledgeEmbeddingJobs
+            from app.services.conversations import ConversationService
+            from app.services.knowledge import KnowledgeService
+            from app.services.knowledge_embeddings import KnowledgeEmbeddingService
+            from app.services.memory_answer import MemoryAnswerService
+            knowledge_embedding_jobs = KnowledgeEmbeddingJobs(self.db['knowledge_items'])
+            bookmarks = KnowledgeService(KnowledgeRepository(self.db['knowledge_items']),
+                ConversationService(ConversationsRepository(self.db['conversations']),
+                    MemoryAnswerService(router.versions, None)))
+            knowledge_embeddings = KnowledgeEmbeddingService(bookmarks,
+                KnowledgeEmbeddingsRepository(self.db['knowledge_embeddings']), GeminiEmbedder(self.settings.gemini_api_key))
         while not self.stop_event.is_set():
             processed = False
             # One job per UID each round prevents a busy user starving others.
@@ -165,6 +181,18 @@ class MemoryWorker:
                                 processed = True
                         except Exception:
                             logger.warning('Knowledge worker unavailable; pending jobs remain stored')
+                    if (knowledge_embedding_jobs is not None and uid in self.settings.knowledge_user_uids
+                            and not self.stop_event.is_set()):
+                        try:
+                            from app.services.knowledge_embedding_worker import process_knowledge_embedding_job
+                            knowledge_embedding_jobs.expire(uid)
+                            bookmark = knowledge_embedding_jobs.claim(uid)
+                            if bookmark is not None:
+                                process_knowledge_embedding_job(knowledge_embedding_jobs, knowledge_embeddings, bookmark,
+                                    stopped=self.stop_event.is_set, authorized=lambda uid=uid: self.account_enabled(uid))
+                                processed = True
+                        except Exception:
+                            logger.warning('Knowledge embedding worker unavailable; pending jobs remain stored')
                 except Exception:
                     logger.warning('Memory worker unavailable; pending jobs remain stored')
             if not processed:

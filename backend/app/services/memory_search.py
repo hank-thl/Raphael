@@ -37,6 +37,11 @@ class MemorySearchService:
             raise MemorySearchError('invalid_limit')
         # Same transport applies the existing byte budget; no truncation or retries.
         result = self.embedder.query(question)
+        return self.search_with_embedding(uid, question, result, limit=limit)
+
+    def search_with_embedding(self, uid, question, result, *, limit=5):
+        if not isinstance(uid, str) or not uid.strip(): raise MemorySearchError('owner_required')
+        if type(limit) is not int or not 1 <= limit <= 10: raise MemorySearchError('invalid_limit')
         if (result.task != 'RETRIEVAL_QUERY' or result.profile != PROFILE
                 or result.text_hash != hashlib.sha256(question.encode()).hexdigest()):
             raise MemorySearchError('embedding_mismatch')

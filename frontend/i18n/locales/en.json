@@ -318,6 +318,9 @@
     "hideOriginal": "Hide original Q&A",
     "retryTree": "Retry organization",
     "generateTree": "Organize bookmark",
-    "noPersonal": "No personal memories to display here yet."
+    "noPersonal": "No personal memories to display here yet.",
+    "citation": "View AI bookmark source",
+    "citationUnavailable": "This bookmark source is unavailable or no longer valid.",
+    "personalSource": "View personal record source"
   }
 }

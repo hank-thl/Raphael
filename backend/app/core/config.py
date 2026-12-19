@@ -22,8 +22,13 @@ class Settings:
     atlas_chat_allowed_uids: frozenset[str] = frozenset()
     memory_embedding_enabled: bool = False
     memory_reading_enabled: bool = False
+    knowledge_chat_enabled: bool = False
     memory_matching_search_enabled: bool = False
     memory_matching_search_allowed_uids: frozenset[str] = frozenset()
+
+    @property
+    def knowledge_user_uids(self) -> frozenset[str]:
+        return frozenset({self.admin_uid}) if self.knowledge_chat_enabled and self.admin_uid else frozenset()
 
     @property
     def matching_user_uids(self) -> frozenset[str]:
@@ -70,6 +75,7 @@ def get_settings() -> Settings:
         atlas_chat_enabled=os.getenv("ATLAS_CHAT_ENABLED", "false").lower() == "true",
         atlas_chat_allowed_uids=frozenset(filter(None, (s.strip() for s in os.getenv("ATLAS_CHAT_ALLOWED_FIREBASE_UIDS", "").split(",")))),
         memory_embedding_enabled=os.getenv("MEMORY_EMBEDDING_ENABLED", "false").lower() == "true",
+        knowledge_chat_enabled=os.getenv("KNOWLEDGE_CHAT_ENABLED", "false").lower() == "true",
         memory_reading_enabled=os.getenv("MEMORY_READING_ENABLED", "false").lower() == "true",
         memory_matching_search_enabled=os.getenv("MEMORY_MATCHING_SEARCH_ENABLED", "false").lower() == "true",
         memory_matching_search_allowed_uids=frozenset(filter(None, (s.strip() for s in os.getenv(

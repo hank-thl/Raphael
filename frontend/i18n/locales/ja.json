@@ -318,6 +318,9 @@
     "hideOriginal": "元の質問と回答を閉じる",
     "retryTree": "整理を再試行",
     "generateTree": "整理を開始",
-    "noPersonal": "ここにはまだ表示できる個人の記憶がありません。"
+    "noPersonal": "ここにはまだ表示できる個人の記憶がありません。",
+    "citation": "AI保存の出典を見る",
+    "citationUnavailable": "この保存の出典は無効か、現在読み込めません。",
+    "personalSource": "個人記録の出典を見る"
   }
 }
