@@ -250,12 +250,12 @@ onBeforeUnmount(() => {
                 <p v-else-if="entry.turn?.state === 'failed'" class="text-sm leading-relaxed text-chat-error">{{ t(entry.turn.error === 'input_limit' ? 'conversation.limit' : 'conversation.answerFailed') }}</p>
                 <div v-else-if="entry.turn?.answer" class="space-y-3">
                   <SynthesisPassage v-for="(passage, n) in entry.turn.answer.passages" :key="n" :passage="passage" citation-style="icon" :sources="sources" :source-busy="sourceBusy" :disabled="busy" @source="source($event, entry)" />
-                  <KnowledgeBookmark v-if="entry.turn.state === 'succeeded' && aiEnabled"
-                    :key="`${expectedUid}:${entry.turn.request_id}`" :request-id="entry.turn.request_id"
-                    :expected-uid="expectedUid" @unauthorized="fail" />
                   <p v-if="entry.turn.retrieval_mode" class="text-[10px] text-chat-muted"><span class="inline-block rounded-full border border-chat-green/15 px-2 py-0.5" :title="t(`conversation.retrieval.${entry.turn.retrieval_mode}Description`)">{{ t(`conversation.retrieval.${entry.turn.retrieval_mode}`) }}</span></p>
                 </div>
               </div>
+              <KnowledgeBookmark v-if="entry.turn?.answer && entry.turn.state === 'succeeded' && aiEnabled"
+                :key="`${expectedUid}:${entry.turn.request_id}`" :request-id="entry.turn.request_id"
+                :expected-uid="expectedUid" class="mt-0.5 max-w-[94%] md:max-w-[88%]" @unauthorized="fail" />
             </li>
           </template>
           <ChatBubble v-if="pending && !entries.some(row => row.request_id === pending?.request_id)" :message="{ id: pending.request_id, role: 'user', content: pending.content, createdAt: pendingTime, status: errorKey ? 'error' : 'loading', uncertain: !!errorKey }" :allow-actions="false" />
