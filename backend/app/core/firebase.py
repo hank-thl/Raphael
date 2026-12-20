@@ -1,5 +1,6 @@
 import logging
 from functools import lru_cache
+from threading import Lock
 from typing import Any, Protocol
 
 from fastapi import Depends, HTTPException
@@ -11,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Bound minor issuer/server drift; Firebase supports 0–60 seconds.
 CLOCK_SKEW_SECONDS = 5
+_firebase_app_lock = Lock()
 
 
 class InvalidCredential(Exception):
@@ -53,14 +55,18 @@ class FirebaseAuthService:
         from firebase_admin import auth, credentials
 
         self.auth = auth
-        try:
-            self.app = firebase_admin.get_app("raphael")
-        except ValueError:
-            credential = credentials.ApplicationDefault()
-            credential.get_credential()
-            self.app = firebase_admin.initialize_app(
-                credential, {"projectId": project_id}, name="raphael"
-            )
+        # lru_cache can compute a first value concurrently. Serialize the SDK's
+        # get-or-initialize pair so concurrent cold requests cannot register the
+        # same app twice; real credential/configuration errors still propagate.
+        with _firebase_app_lock:
+            try:
+                self.app = firebase_admin.get_app("raphael")
+            except ValueError:
+                credential = credentials.ApplicationDefault()
+                credential.get_credential()
+                self.app = firebase_admin.initialize_app(
+                    credential, {"projectId": project_id}, name="raphael"
+                )
 
     def _verify(self, method: Any, token: str, stage: str) -> dict[str, Any]:
         try:
