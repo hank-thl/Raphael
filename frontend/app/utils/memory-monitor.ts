@@ -1,4 +1,5 @@
 import type { MemoryJobStatus } from '../types/memory.ts'
+import { recordErrorStatus } from './records.ts'
 
 interface Options {
   ids(): string[]
@@ -16,6 +17,7 @@ export function createMemoryMonitor(options: Options) {
   const generations = new Map<string, number>()
   const reading = new Set<string>()
   const retrying = new Set<string>()
+  const missing = new Set<string>()
   let active = true
   const tracked = (id: string) => active && options.ids().includes(id)
   const next = (id: string) => { const n = (generations.get(id) || 0) + 1; generations.set(id, n); return n }
@@ -25,15 +27,22 @@ export function createMemoryMonitor(options: Options) {
     options.status(id, status)
     options.unavailable(id, false)
   }
+  function failure(id: string, error: unknown) {
+    // A deleted/unavailable Record cannot complete a job. Keep its unavailable
+    // indication, but never keep polling it or offer another paid POST retry.
+    if (recordErrorStatus(error) === 404) missing.add(id)
+    options.unavailable(id, true)
+    options.failure(error)
+  }
   async function read(id: string) {
-    if (!tracked(id) || reading.has(id) || retrying.has(id)) return
+    if (!tracked(id) || missing.has(id) || reading.has(id) || retrying.has(id)) return
     reading.add(id)
     const generation = next(id)
     try {
       const result = await options.read(id)
       if (current(id, generation)) apply(id, result)
     } catch (error) {
-      if (current(id, generation)) { options.unavailable(id, true); options.failure(error) }
+      if (current(id, generation)) failure(id, error)
     } finally { reading.delete(id) }
   }
   async function refresh(ids = options.ids()) {
@@ -44,7 +53,7 @@ export function createMemoryMonitor(options: Options) {
     }))
   }
   async function retry(id: string) {
-    if (!tracked(id) || retrying.has(id) || states.get(id)?.state !== 'failed') return
+    if (!tracked(id) || missing.has(id) || retrying.has(id) || states.get(id)?.state !== 'failed') return
     retrying.add(id)
     options.retrying(id, true)
     const generation = next(id)
@@ -53,8 +62,7 @@ export function createMemoryMonitor(options: Options) {
       if (current(id, generation)) apply(id, result)
     } catch (error) {
       if (current(id, generation)) {
-        options.unavailable(id, true)
-        options.failure(error)
+        failure(id, error)
       }
     } finally {
       retrying.delete(id)
@@ -68,12 +76,16 @@ export function createMemoryMonitor(options: Options) {
     seed(values: Record<string, MemoryJobStatus>) {
       for (const [id, value] of Object.entries(values)) {
         // A history snapshot must never replace a newer status/retry response.
-        if (tracked(id) && !states.has(id) && !reading.has(id) && !retrying.has(id)) apply(id, value)
+        if (tracked(id) && !missing.has(id) && !states.has(id) && !reading.has(id) && !retrying.has(id)) apply(id, value)
       }
     },
-    poll() { return refresh(options.ids().filter(id => ['pending', 'running'].includes(states.get(id)?.state || ''))) },
-    unknown() { return options.ids().filter(id => !states.has(id)) },
-    prune() { const ids = new Set(options.ids()); for (const id of states.keys()) if (!ids.has(id)) states.delete(id) },
-    dispose() { active = false; states.clear(); generations.clear() },
+    poll() { return refresh(options.ids().filter(id => !missing.has(id) && ['pending', 'running'].includes(states.get(id)?.state || ''))) },
+    unknown() { return options.ids().filter(id => !missing.has(id) && !states.has(id)) },
+    prune() {
+      const ids = new Set(options.ids())
+      for (const id of states.keys()) if (!ids.has(id)) states.delete(id)
+      for (const id of missing) if (!ids.has(id)) missing.delete(id)
+    },
+    dispose() { active = false; states.clear(); generations.clear(); missing.clear() },
   }
 }

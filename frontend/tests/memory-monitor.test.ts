@@ -104,3 +104,59 @@ test('lost retry response triggers status GET, never another automatic POST', as
   assert.equal(posts, 1); assert.equal(reads, 2)
   assert.equal(fixture.displayed.get('a')?.state, 'running')
 })
+
+test('404 stops repeated polling of a deleted record without blocking live jobs', async () => {
+  const calls: string[] = []
+  const fixture = setup(async id => {
+    calls.push(id)
+    if (id === 'a') throw { statusCode: 404 }
+    return status('pending')
+  })
+  fixture.monitor.seed({ a: status('pending'), b: status('running') })
+  await fixture.monitor.poll()
+  await fixture.monitor.poll()
+  await fixture.monitor.refresh()
+  assert.equal(calls.filter(id => id === 'a').length, 1)
+  assert.equal(calls.filter(id => id === 'b').length, 3)
+})
+
+test('unknown 404 is terminal until removed and explicitly loaded again', async () => {
+  let calls = 0
+  const fixture = setup(async () => {
+    calls++
+    if (calls === 1) throw { response: { status: 404 } }
+    return status('succeeded')
+  })
+  fixture.ids.value = ['a']
+  await fixture.monitor.refresh(fixture.monitor.unknown())
+  assert.deepEqual(fixture.monitor.unknown(), [])
+  fixture.monitor.seed({ a: status('pending') })
+  await fixture.monitor.poll(); await fixture.monitor.refresh()
+  assert.equal(calls, 1)
+  fixture.ids.value = []; fixture.monitor.prune()
+  fixture.ids.value = ['a']
+  await fixture.monitor.refresh(fixture.monitor.unknown())
+  assert.equal(calls, 2)
+  assert.equal(fixture.displayed.get('a')?.state, 'succeeded')
+})
+
+test('404 on explicit retry stops subsequent status GETs and POSTs', async () => {
+  let calls = 0, posts = 0
+  const fixture = setup(async () => { calls++; return status('failed') },
+    async () => { posts++; throw { statusCode: 404 } })
+  fixture.ids.value = ['a']
+  await fixture.monitor.refresh(); await fixture.monitor.retry('a')
+  await fixture.monitor.retry('a'); await fixture.monitor.refresh()
+  assert.equal(posts, 1); assert.equal(calls, 1)
+})
+
+test('503 remains recoverable and is not mistaken for a deleted record', async () => {
+  let calls = 0
+  const fixture = setup(async () => {
+    if (++calls === 1) throw { statusCode: 503 }
+    return status('succeeded')
+  })
+  fixture.ids.value = ['a']; fixture.monitor.seed({ a: status('pending') })
+  await fixture.monitor.poll(); await fixture.monitor.poll()
+  assert.equal(calls, 2); assert.equal(fixture.displayed.get('a')?.state, 'succeeded')
+})
