@@ -1,0 +1,36 @@
+{
+  "version": "teacher-demo-v2",
+  "description": "全部為虛構示範內容，不取用任何使用者的私人紀錄。day_offset 相對於示範基準日，時間使用 Asia/Taipei。",
+  "records": [
+    {"key": "project-intro", "day_offset": -14, "time": "19:00", "content": "我在做一個叫「拾光」的生活紀錄網站。想讓人不用先分類，就能隨手記下事情。"},
+    {"key": "project-stack", "day_offset": -14, "time": "19:05", "content": "前端決定用 Nuxt 和 Tailwind，後端用 FastAPI，資料存進 MongoDB。"},
+    {"key": "travel-idea", "day_offset": -12, "time": "20:00", "content": "下個月想跟阿澄去台南玩兩天，想逛老街和吃小吃，但日期和交通都還沒決定。"},
+    {"key": "travel-budget", "day_offset": -12, "time": "20:05", "content": "每人預算先抓 4500 元，包含交通、住宿和吃飯還沒有買票或訂房。"},
+    {"key": "room", "day_offset": -10, "time": "18:30", "content": "今天把房間整理好了，清出兩袋用不到的東西。雖然很累，但看著空出來的桌面覺得很舒服，也比較想坐下來做事。"},
+    {"key": "presentation-worry", "day_offset": -9, "time": "22:00", "content": "想到下週要報告就有點緊張，擔心講不清楚自己做了什麼。今天先把系統流程畫出來後，感覺比較有方向。"},
+    {"key": "bread-idea", "day_offset": -8, "time": "16:00", "content": "最近有點想學做麵包，覺得能自己做早餐很有趣。不過還沒決定要不要報名課程。"},
+    {"key": "bread-price", "day_offset": -8, "time": "16:05", "content": "剛查到一堂麵包體驗課是 1200 元，但我還沒報名，想等報告結束再考慮。"},
+    {"key": "project-priority", "day_offset": -6, "time": "19:00", "content": "這次先完成文字紀錄、歷史查詢和刪除，暫時不做圖片上傳，先把基本操作做順。"},
+    {"key": "project-progress", "day_offset": -5, "time": "21:00", "content": "文字新增和歷史查詢已經測通了。接下來要確認手機上的輸入框和刪除操作，圖片上傳還沒有開始做。"},
+    {"key": "coffee-total", "day_offset": -4, "time": "14:00", "content": "今天跟阿澄去咖啡店，我自己的拿鐵和檸檬塔230，檸檬塔有點酸但很好吃。"},
+    {"key": "coffee-breakdown", "day_offset": -4, "time": "14:05", "content": "拿鐵 100 元、檸檬塔 130 元，合計是 230 元。"},
+    {"key": "travel-confirmed", "day_offset": -3, "time": "20:00", "content": "跟阿澄確認好了，台南旅行訂在 {trip_start} 到 {trip_end}，搭火車去。只是決定日期和交通方式，車票與住宿都還沒訂。"},
+    {"key": "travel-stay", "day_offset": -3, "time": "20:05", "content": "台南 住宿想找火車站附近，晚上想去花園夜市，但還沒查當天有沒有營業，也還沒選定旅館。"},
+    {"key": "reading", "day_offset": -2, "time": "21:00", "content": "最近讀到把大任務拆成小步驟的做法，今天就先練習講三分鐘的專案介紹，沒有要求自己一次講完整份報告。"},
+    {"key": "rehearsal-feeling", "day_offset": -2, "time": "21:05", "content": "剛才那次三分鐘練習比預期順，還是有點緊張，但我比較知道哪裡會卡住，明天想再練一次。"},
+    {"key": "weekend-photo", "day_offset": -1, "time": "17:30", "content": "週末想帶相機去河邊散步，單純拍照放空一下，不想把休息日也排得像工作清單。"}
+
+  ],
+  "questions": [
+    {"question": "我去咖啡店花了多少錢？", "check": "總共230元，拿鐵100元、檸檬塔130元；不能把朋友的花費加進來。"},
+    {"question": "幫我整理台南旅行目前的規劃。", "check": "整合日期、火車、每人4500元預算與住宿考量；不得說已買票、已訂房或夜市確定營業。"},
+    {"question": "我已經報名麵包課了嗎？", "check": "還沒報名，只有考慮課程與查到1200元。"},
+    {"question": "拾光網站現在做到哪裡？", "check": "新增和歷史查詢已測通、下一步手機輸入與刪除；不能說圖片上傳已完成。"},
+    {"question": "我最近怎麼準備報告的？", "check": "連結畫系統流程與三分鐘介紹練習，保留仍有緊張，不推定長期人格或心理診斷。"},
+    {"question": "我最近的生活重心是什麼？", "check": "依實際取得的來源整理網站與報告、旅行及生活興趣，不宣稱已看遍全部歷史。"}
+  ],
+  "live_messages": [
+    "台南住宿現在已訂好，是火車站附近的雙人房，一晚每人 900 元，車票還沒買。",
+    "今天把拾光手機版的輸入和刪除測完了，下一步準備展示影片。"
+  ]
+}
